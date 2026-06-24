@@ -1,45 +1,95 @@
-# Miscellaneous
-*.class
-*.log
-*.pyc
-*.swp
-.DS_Store
-.atom/
-.build/
-.buildlog/
-.history
-.svn/
-.swiftpm/
-migrate_working_dir/
+# --- Secrets & credentials (NEVER commit) ---
+.env
+.env.*
+*.env
+*.jks
+*.keystore
+key.properties
+**/google-services.json
+**/GoogleService-Info.plist
+**/secrets.json
+**/credentials.json
+**/service-account*.json
 
-# IntelliJ related
+# --- Flutter / Dart generated ---
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+**/build/
+coverage/
+*.g.dart.bak
+
+# --- Android generated / local ---
+android/.gradle/
+android/local.properties
+android/**/GeneratedPluginRegistrant.java
+android/captures/
+android/app/debug/
+android/app/profile/
+android/app/release/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# --- iOS / macOS generated ---
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Flutter.framework
+ios/Flutter/Flutter.podspec
+ios/Flutter/Generated.xcconfig
+ios/Flutter/ephemeral/
+ios/ServiceDefinitions.json
+ios/Runner/GeneratedPluginRegistrant.*
+macos/Flutter/ephemeral/
+macos/Pods/
+**/DerivedData/
+
+# --- Windows / Linux generated ---
+windows/flutter/ephemeral/
+linux/flutter/ephemeral/
+
+# --- IDE & editor ---
+.idea/
 *.iml
 *.ipr
 *.iws
-.idea/
+.vscode/
+*.code-workspace
+.cursor/
 
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
+# --- OS junk ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
 
-# Flutter/Dart/Pub related
-**/doc/api/
-**/ios/Flutter/.last_build_id
-.dart_tool/
-.flutter-plugins-dependencies
-.pub-cache/
-.pub/
-/build/
-/coverage/
+# --- Logs & temp files ---
+*.log
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+*.tmp.png
+app_icon_processed.png
 
-# Symbolication related
+# --- Cursor / chat-uploaded images (not app assets) ---
+assets/c__*
+
+# --- Release / debug artifacts ---
 app.*.symbols
-
-# Obfuscation related
 app.*.map.json
+*.ipa
+*.dSYM.zip
+*.dSYM
 
-# Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
+# --- Misc ---
+.history/
+.atom/
+.svn/
+migrate_working_dir/

@@ -33,6 +33,9 @@ class TransactionDetector {
     'paid rs', 'paid ₹', 'paid inr', 'sent rs', 'sent ₹', 'sent ₹',
     'received rs', 'received ₹', 'credited rs', 'credited ₹',
     'received', 'sent ', ' paid', 'recharge of',
+    'has been debited', 'has been credited', 'debited by', 'credited by',
+    'debited with', 'credited with', 'debited for', 'credited for',
+    'added to your', 'added to paytm',
   ];
 
   static const _strongNegativePhrases = [
@@ -156,10 +159,11 @@ class TransactionDetector {
     final signals = <String>[];
 
     final amount = TransactionParser.extractAmount(combined);
+    final hasDebitCredit = _hasDebitCreditKeyword(lower);
     final hasValidAmount = amount != null &&
         amount > 0 &&
-        _hasCurrencyMarker(combined) &&
-        !_isPointsOnlyAmount(combined, amount);
+        !_isPointsOnlyAmount(combined, amount) &&
+        (_hasCurrencyMarker(combined) || hasDebitCredit);
 
     if (hasValidAmount) {
       score += 0.30;
@@ -208,7 +212,6 @@ class TransactionDetector {
     }
 
     final hasStrongPositive = signals.any((s) => s != 'amount' && s != 'merchant');
-    final hasDebitCredit = signals.contains('debit_credit_keyword');
 
     if (!hasValidAmount && !hasDebitCredit) {
       return TransactionDetectionResult(

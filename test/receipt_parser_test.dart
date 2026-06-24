@@ -8,6 +8,7 @@ import 'package:expense_intelligence/services/ocr_line_extractor.dart';
 import 'package:expense_intelligence/services/receipt_app_detector.dart';
 import 'package:expense_intelligence/services/receipt_app_kind.dart';
 import 'package:expense_intelligence/services/receipt_parser.dart';
+import 'package:expense_intelligence/services/receipt_text_utils.dart';
 import 'package:expense_intelligence/services/receipt_type_classifier.dart';
 import 'package:expense_intelligence/services/receipt_uid_extractor.dart';
 import 'package:expense_intelligence/services/transaction_parser.dart';
@@ -97,7 +98,203 @@ void main() {
       expect(result.transaction!.transactionUid, '395725631358');
     });
 
-    test('Google Pay paid receipt — Swiggy ₹250', () {
+    test('Google Pay credit receipt — From Pundala Murali ₹2 (user sample)', () {
+      final doc = _doc(
+        'Google Pay\nFrom Pundala Murali\n₹2\nCompleted\nTo: PUNUGOTI ASHOKACHARI\nUPI transaction ID 617271958995',
+        [
+          const OcrLine(text: 'Google Pay', height: 14, top: 0, lineIndex: 0),
+          const OcrLine(text: 'From Pundala Murali', height: 16, top: 20, lineIndex: 1),
+          const OcrLine(text: '₹2', height: 48, top: 45, lineIndex: 2),
+          const OcrLine(text: 'Completed', height: 14, top: 100, lineIndex: 3),
+          const OcrLine(text: 'To: PUNUGOTI ASHOKACHARI', height: 16, top: 130, lineIndex: 4),
+          const OcrLine(text: 'UPI transaction ID 617271958995', height: 12, top: 160, lineIndex: 5),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.app, ReceiptAppKind.googlePay);
+      expect(result.transaction!.amount, 2);
+      expect(result.transaction!.merchant, 'Pundala Murali');
+      expect(result.transaction!.type, TransactionType.credit);
+      expect(result.transaction!.paymentSource, PaymentSource.googlePay);
+      expect(result.transaction!.transactionUid, '617271958995');
+    });
+
+    test('Google Pay credit is not misclassified as debit when To: line present', () {
+      expect(
+        ReceiptTypeClassifier.classify(
+          'Google Pay\nFrom Pundala Murali\n₹2\nCompleted\nTo: PUNUGOTI ASHOKACHARI',
+          lines: [
+            const OcrLine(text: 'Google Pay', height: 14, top: 0, lineIndex: 0),
+            const OcrLine(text: 'From Pundala Murali', height: 16, top: 20, lineIndex: 1),
+            const OcrLine(text: '₹2', height: 48, top: 45, lineIndex: 2),
+            const OcrLine(text: 'Completed', height: 14, top: 100, lineIndex: 3),
+            const OcrLine(text: 'To: PUNUGOTI ASHOKACHARI', height: 16, top: 130, lineIndex: 4),
+          ],
+        ),
+        TransactionType.credit,
+      );
+    });
+
+    test('Google Pay debit receipt — Zomato ₹15 (user sample)', () {
+      final doc = _doc(
+        'Google Pay\nBEYOND HORIZONS TRAVEL PRIVATE LIMIT\n₹15\nCompleted\n'
+        '24 Jun 2026, 5:53 am\nFrom PUNUGOTI ASHOKACHARI (State Bank of India)\n'
+        'ashokachari0412@oksbi\nTo Zomato\nzomato.eternaltsp.payu@hdfcbank\n'
+        'UPI transaction ID 617587697825\nGoogle transaction ID CICAgNjt2piAVQ',
+        [
+          const OcrLine(text: 'Google Pay', height: 14, top: 0, lineIndex: 0),
+          const OcrLine(text: 'BEYOND HORIZONS TRAVEL PRIVATE LIMIT', height: 16, top: 15, lineIndex: 1),
+          const OcrLine(text: '₹15', height: 52, top: 40, lineIndex: 2),
+          const OcrLine(text: 'Completed', height: 14, top: 100, lineIndex: 3),
+          const OcrLine(text: '24 Jun 2026, 5:53 am', height: 12, top: 120, lineIndex: 4),
+          const OcrLine(text: 'From PUNUGOTI ASHOKACHARI (State Bank of India)', height: 14, top: 150, lineIndex: 5),
+          const OcrLine(text: 'ashokachari0412@oksbi', height: 12, top: 170, lineIndex: 6),
+          const OcrLine(text: 'To Zomato', height: 16, top: 200, lineIndex: 7),
+          const OcrLine(text: 'zomato.eternaltsp.payu@hdfcbank', height: 12, top: 220, lineIndex: 8),
+          const OcrLine(text: 'UPI transaction ID 617587697825', height: 12, top: 250, lineIndex: 9),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.app, ReceiptAppKind.googlePay);
+      expect(result.transaction!.amount, 15);
+      expect(result.transaction!.merchant, 'Zomato');
+      expect(result.transaction!.type, TransactionType.debit);
+      expect(result.transaction!.transactionUid, '617587697825');
+    });
+
+    test('PhonePe credit receipt — Ganesh ₹2 footer amount (OCR layout from device)', () {
+      final doc = _doc(
+        'Transaction Successful\n02:57 pm on 21 Jun 2026\nReceived from\n'
+        'Ganesh 10d\n+919360702739\nBanking Name : Rajaganesh G S\n'
+        'Transfer Details\nPhonePe Transaction ID T2606211457403635158127\n'
+        'Credited to\nXXXXXX4938\n2\nUTR: 424970310656',
+        [
+          const OcrLine(text: 'Transaction Successful', height: 32, top: 30, lineIndex: 0),
+          const OcrLine(text: '02:57 pm on 21 Jun 2026', height: 28, top: 79, lineIndex: 1),
+          const OcrLine(text: 'Received from', height: 31, top: 186, lineIndex: 2),
+          const OcrLine(text: 'Ganesh 10d', height: 30, top: 276, lineIndex: 3),
+          const OcrLine(text: '+919360702739', height: 28, top: 334, lineIndex: 4),
+          const OcrLine(text: 'Banking Name : Rajaganesh G S', height: 32, top: 453, lineIndex: 5),
+          const OcrLine(text: 'Transfer Details', height: 38, top: 574, lineIndex: 6),
+          const OcrLine(text: 'PhonePe Transaction ID', height: 25, top: 662, lineIndex: 7),
+          const OcrLine(text: 'T2606211457403635158127', height: 28, top: 718, lineIndex: 8),
+          const OcrLine(text: 'Credited to', height: 25, top: 799, lineIndex: 9),
+          const OcrLine(text: 'XXXXXX4938', height: 30, top: 869, lineIndex: 10),
+          const OcrLine(text: '2', height: 31, top: 868, lineIndex: 14),
+          const OcrLine(text: 'UTR: 424970310656', height: 29, top: 949, lineIndex: 11),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.app, ReceiptAppKind.phonePe);
+      expect(result.confidence, greaterThanOrEqualTo(0.85));
+      expect(result.parseNotes, contains('phonePe'));
+      expect(result.transaction!.amount, 2);
+      expect(result.transaction!.merchant, 'Rajaganesh G S');
+      expect(result.transaction!.type, TransactionType.credit);
+      expect(result.transaction!.transactionUid, '424970310656');
+      expect(result.transaction!.timestamp.hour, 14);
+      expect(result.transaction!.timestamp.minute, 57);
+    });
+
+    test('PhonePe credit receipt — Murali T4 OCR misread strips leading letter (device logs)', () {
+      final doc = _doc(
+        'Transaction Successful\n03:47 pm on 21 Jun 2026\nReceived from\n'
+        'Murali Thammudu\n+917842403035\nBanking Name : Pundala Murali\n'
+        'Transfer Details\nPhonePe Transaction ID T2606211547474943313794\n'
+        'Credited to\nXXXXXX4938\nUTR: 938446634028',
+        [
+          const OcrLine(text: 'Transaction Successful', height: 32, top: 30, lineIndex: 0),
+          const OcrLine(text: '03:47 pm on 21 Jun 2026', height: 31, top: 76, lineIndex: 1),
+          const OcrLine(text: 'Received from', height: 31, top: 186, lineIndex: 2),
+          const OcrLine(text: 'Murali Thammudu', height: 40, top: 271, lineIndex: 3),
+          const OcrLine(text: '+917842403035', height: 28, top: 334, lineIndex: 4),
+          const OcrLine(text: 'Banking Name : Pundala Murali', height: 31, top: 453, lineIndex: 5),
+          const OcrLine(text: 'Transfer Details', height: 36, top: 574, lineIndex: 6),
+          const OcrLine(text: 'PhonePe Transaction ID', height: 25, top: 662, lineIndex: 7),
+          const OcrLine(text: 'T2606211547474943313794', height: 28, top: 718, lineIndex: 8),
+          const OcrLine(text: 'Credited to', height: 25, top: 799, lineIndex: 9),
+          const OcrLine(text: 'T4', height: 33, top: 866, lineIndex: 14),
+          const OcrLine(text: 'XXXXXX4938', height: 30, top: 869, lineIndex: 10),
+          const OcrLine(text: 'UTR: 938446634028', height: 29, top: 949, lineIndex: 11),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.app, ReceiptAppKind.phonePe);
+      expect(result.parseNotes, contains('phonePe'));
+      expect(result.transaction!.amount, 4);
+      expect(result.transaction!.merchant, 'Murali Thammudu');
+      expect(result.transaction!.type, TransactionType.credit);
+      expect(result.transaction!.transactionUid, '938446634028');
+    });
+
+    test('PhonePe credit receipt — Murali Thammudu ₹1 (user sample)', () {
+      final doc = _doc(
+        'PhonePe\nTransaction Successful\n10:04 pm on 21 Jun 2026\nReceived from\n'
+        'Murali Thammudu\n+917842403035\nBanking Name Mr Poondla Murali1\n₹1\n'
+        'Transfer Details\nPhonePe Transaction ID T2606212204145798854835\n'
+        'Credited to\nXXXXXX4938\n₹1\nUTR 503437928658',
+        [
+          const OcrLine(text: 'PhonePe', height: 14, top: 0, lineIndex: 0),
+          const OcrLine(text: 'Transaction Successful', height: 18, top: 15, lineIndex: 1),
+          const OcrLine(text: '10:04 pm on 21 Jun 2026', height: 12, top: 40, lineIndex: 2),
+          const OcrLine(text: 'Received from', height: 16, top: 65, lineIndex: 3),
+          const OcrLine(text: 'Murali Thammudu', height: 20, top: 85, lineIndex: 4),
+          const OcrLine(text: '+917842403035', height: 12, top: 110, lineIndex: 5),
+          const OcrLine(text: 'Banking Name Mr Poondla Murali1', height: 14, top: 130, lineIndex: 6),
+          const OcrLine(text: '₹1', height: 44, top: 155, lineIndex: 7),
+          const OcrLine(text: 'Transfer Details', height: 14, top: 210, lineIndex: 8),
+          const OcrLine(text: 'PhonePe Transaction ID T2606212204145798854835', height: 12, top: 230, lineIndex: 9),
+          const OcrLine(text: 'Credited to', height: 14, top: 260, lineIndex: 10),
+          const OcrLine(text: 'XXXXXX4938', height: 12, top: 280, lineIndex: 11),
+          const OcrLine(text: 'UTR 503437928658', height: 12, top: 320, lineIndex: 12),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.app, ReceiptAppKind.phonePe);
+      expect(result.transaction!.amount, 1);
+      expect(result.transaction!.merchant, 'Murali Thammudu');
+      expect(result.transaction!.type, TransactionType.credit);
+      expect(result.transaction!.transactionUid, '503437928658');
+    });
+
+    test('Paytm credit receipt — Mr POONDLA MURALI ₹2 (user sample)', () {
+      final doc = _doc(
+        'paytm\nMoney Received\n₹2\nRupees Two Only\nTesting\n'
+        'From: Mr POONDLA MURALI\n7842403035@ptaxis\nTo: Punugoti Ashokachari\n'
+        'UPI Ref No 617206003995\n04:03 PM, 21 Jun 2026',
+        [
+          const OcrLine(text: 'paytm', height: 14, top: 0, lineIndex: 0),
+          const OcrLine(text: 'Money Received', height: 18, top: 20, lineIndex: 1),
+          const OcrLine(text: '₹2', height: 52, top: 45, lineIndex: 2),
+          const OcrLine(text: 'Rupees Two Only', height: 12, top: 100, lineIndex: 3),
+          const OcrLine(text: 'From: Mr POONDLA MURALI', height: 16, top: 130, lineIndex: 4),
+          const OcrLine(text: '7842403035@ptaxis', height: 12, top: 155, lineIndex: 5),
+          const OcrLine(text: 'To: Punugoti Ashokachari', height: 14, top: 175, lineIndex: 6),
+          const OcrLine(text: 'UPI Ref No 617206003995', height: 12, top: 200, lineIndex: 7),
+          const OcrLine(text: '04:03 PM, 21 Jun 2026', height: 12, top: 225, lineIndex: 8),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.app, ReceiptAppKind.paytm);
+      expect(result.transaction!.amount, 2);
+      expect(result.transaction!.merchant, 'Mr POONDLA MURALI');
+      expect(result.transaction!.type, TransactionType.credit);
+      expect(result.transaction!.transactionUid, '617206003995');
+    });
+
+    test('Google Pay debit receipt — You paid Swiggy ₹250', () {
       final doc = _doc(
         'Google Pay\nYou paid\n₹250\nCompleted\nTo: Swiggy\nUPI transaction ID 617271958995',
         [
@@ -120,28 +317,6 @@ void main() {
       expect(result.transaction!.transactionUid, '617271958995');
     });
 
-    test('Google Pay credit receipt — received ₹2', () {
-      final doc = _doc(
-        'Google Pay\nFrom Pundala Murali\n₹2\nCompleted\nTo: PUNUGOTI ASHOKACHARI\nUPI transaction ID 617271958995',
-        [
-          const OcrLine(text: 'Google Pay', height: 14, top: 0, lineIndex: 0),
-          const OcrLine(text: 'From Pundala Murali', height: 16, top: 20, lineIndex: 1),
-          const OcrLine(text: '₹2', height: 48, top: 45, lineIndex: 2),
-          const OcrLine(text: 'Completed', height: 14, top: 100, lineIndex: 3),
-          const OcrLine(text: 'To: PUNUGOTI ASHOKACHARI', height: 16, top: 130, lineIndex: 4),
-          const OcrLine(text: 'UPI transaction ID 617271958995', height: 12, top: 160, lineIndex: 5),
-        ],
-      );
-
-      final result = ReceiptParser.parseDocument(doc);
-      expect(result, isNotNull);
-      expect(result!.app, ReceiptAppKind.googlePay);
-      expect(result.transaction!.amount, 2);
-      expect(result.transaction!.merchant, 'Pundala Murali');
-      expect(result.transaction!.type, TransactionType.credit);
-      expect(result.transaction!.paymentSource, PaymentSource.googlePay);
-    });
-
     test('Paytm OCR rupee misread ?206', () {
       final doc = _doc(
         'paytm\nPaid Successfully\n?206\nTo: Flipkart\nUPI Ref No: 301855032423',
@@ -158,6 +333,79 @@ void main() {
       expect(result, isNotNull);
       expect(result!.transaction!.amount, 206);
       expect(result.transaction!.merchant, 'Flipkart');
+    });
+
+    test('GPay OCR rupee misread z2 and 72', () {
+      for (final amountLine in ['z2', 'Z2', '72', '7 2', '?2']) {
+        final doc = _doc(
+          'Google Pay\nFrom Pundala Murali\n$amountLine\nCompleted\nTo: ASHOK',
+          [
+            const OcrLine(text: 'Google Pay', height: 14, top: 0, lineIndex: 0),
+            const OcrLine(text: 'From Pundala Murali', height: 16, top: 20, lineIndex: 1),
+            OcrLine(text: amountLine, height: 48, top: 45, lineIndex: 2),
+            const OcrLine(text: 'Completed', height: 14, top: 100, lineIndex: 3),
+            const OcrLine(text: 'To: ASHOK', height: 16, top: 130, lineIndex: 4),
+          ],
+        );
+        final result = ReceiptParser.parseDocument(doc);
+        expect(result?.transaction?.amount, 2, reason: 'failed for $amountLine');
+      }
+    });
+
+    test('PhonePe OCR misread RS/F90 split amount — RAVI SHETTY ₹90', () {
+      final doc = _doc(
+        'Transaction Successful\nRS\n10:13 am on 23 Jun 2026\nPaid to\nRAVI SHETTY\n'
+        'paytmqr2810050501011a63Vxnaóf3v@pa\nytm\nE Transfer Details\nMessage\n'
+        'Verified Paytm Account\nPhonePe Transaction ID\nT2606231013403465671871\n'
+        'Debited from\nXXXXXX4938\nUTR: 395725631358\nPowered by\nUPD AXIS BANK\nF90\nF90',
+        [
+          const OcrLine(text: 'Transaction Successful', height: 32, top: 30, lineIndex: 0),
+          const OcrLine(text: 'RS', height: 29, top: 298, lineIndex: 1),
+          const OcrLine(text: '10:13 am on 23 Jun 2026', height: 24, top: 79, lineIndex: 2),
+          const OcrLine(text: 'Paid to', height: 30, top: 186, lineIndex: 3),
+          const OcrLine(text: 'RAVI SHETTY', height: 40, top: 271, lineIndex: 4),
+          const OcrLine(text: 'paytmqr2810050501011a63Vxnaóf3v@pa', height: 38, top: 332, lineIndex: 5),
+          const OcrLine(text: 'ytm', height: 34, top: 382, lineIndex: 6),
+          const OcrLine(text: 'E Transfer Details', height: 37, top: 505, lineIndex: 7),
+          const OcrLine(text: 'Message', height: 31, top: 592, lineIndex: 8),
+          const OcrLine(text: 'Verified Paytm Account', height: 36, top: 648, lineIndex: 9),
+          const OcrLine(text: 'PhonePe Transaction ID', height: 25, top: 730, lineIndex: 10),
+          const OcrLine(text: 'T2606231013403465671871', height: 28, top: 786, lineIndex: 11),
+          const OcrLine(text: 'Debited from', height: 25, top: 867, lineIndex: 12),
+          const OcrLine(text: 'XXXXXX4938', height: 30, top: 937, lineIndex: 13),
+          const OcrLine(text: 'UTR: 395725631358', height: 29, top: 1017, lineIndex: 14),
+          const OcrLine(text: 'Powered by', height: 34, top: 1171, lineIndex: 15),
+          const OcrLine(text: 'UPD AXIS BANK', height: 31, top: 1221, lineIndex: 16),
+          const OcrLine(text: 'F90', height: 33, top: 273, lineIndex: 17),
+          const OcrLine(text: 'F90', height: 32, top: 934, lineIndex: 18),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.confidence, greaterThan(0.85));
+      expect(result.app, ReceiptAppKind.phonePe);
+      expect(result.transaction!.amount, 90);
+      expect(result.transaction!.merchant, 'RAVI SHETTY');
+      expect(result.transaction!.transactionUid, '395725631358');
+    });
+
+    test('PhonePe ignores debited-from duplicate amount', () {
+      final doc = _doc(
+        'PhonePe\nPaid to\nSHOP\n₹500\nTransfer Details\nDebited from\n₹500\nUTR: 123456789012',
+        [
+          const OcrLine(text: 'PhonePe', height: 14, top: 0, lineIndex: 0),
+          const OcrLine(text: 'Paid to', height: 16, top: 20, lineIndex: 1),
+          const OcrLine(text: 'SHOP', height: 18, top: 40, lineIndex: 2),
+          const OcrLine(text: '₹500', height: 50, top: 65, lineIndex: 3),
+          const OcrLine(text: 'Transfer Details', height: 14, top: 120, lineIndex: 4),
+          const OcrLine(text: 'Debited from', height: 14, top: 140, lineIndex: 5),
+          const OcrLine(text: '₹500', height: 30, top: 160, lineIndex: 6),
+          const OcrLine(text: 'UTR: 123456789012', height: 12, top: 200, lineIndex: 7),
+        ],
+      );
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result!.transaction!.amount, 500);
     });
 
     test('BHIM paid receipt — Google Play ₹159', () {
@@ -220,6 +468,19 @@ void main() {
     });
   });
 
+  group('ReceiptTextUtils rupee letter misread', () {
+    test('strips leading letter glued to digits', () {
+      expect(ReceiptTextUtils.amountFromLine('F90'), 90);
+      expect(ReceiptTextUtils.amountFromLine('T4'), 4);
+      expect(ReceiptTextUtils.amountFromLine('z250'), 250);
+      expect(ReceiptTextUtils.amountFromLine('?206'), 206);
+    });
+
+    test('does not treat transaction IDs as amounts', () {
+      expect(ReceiptTextUtils.amountFromLine('T2606211547474943313794'), isNull);
+    });
+  });
+
   group('ReceiptTypeClassifier', () {
     test('money received is credit', () {
       expect(
@@ -231,6 +492,52 @@ void main() {
     test('paid to is debit', () {
       expect(
         ReceiptTypeClassifier.classify('Payment Successful\n₹100\nPaid to Shop'),
+        TransactionType.debit,
+      );
+    });
+
+    test('GPay credit OCR — From header + Sent using + To: detail', () {
+      expect(
+        ReceiptTypeClassifier.classify(
+          'Google Pay\nFrom Pundala Murali\n₹2\nCompleted\n'
+          'To: PUNUGOTI ASHOKACHARI\nSent using Paytm UPI',
+          lines: [
+            const OcrLine(text: 'Google Pay', height: 14, top: 0, lineIndex: 0),
+            const OcrLine(text: 'From Pundala Murali', height: 16, top: 20, lineIndex: 1),
+            const OcrLine(text: '₹2', height: 48, top: 45, lineIndex: 2),
+            const OcrLine(text: 'Completed', height: 14, top: 100, lineIndex: 3),
+            const OcrLine(text: 'To: PUNUGOTI ASHOKACHARI', height: 16, top: 130, lineIndex: 4),
+            const OcrLine(text: 'Sent using Paytm UPI', height: 12, top: 160, lineIndex: 5),
+          ],
+        ),
+        TransactionType.credit,
+      );
+    });
+
+    test('PhonePe credit OCR — Received from + Credited to', () {
+      expect(
+        ReceiptTypeClassifier.classify(
+          'Transaction Successful\nReceived from\nMurali Thammudu\n'
+          'Transfer Details\nCredited to\nXXXXXX4938\n₹1',
+        ),
+        TransactionType.credit,
+      );
+    });
+
+    test('Paytm credit OCR — Money Received + To: recipient detail', () {
+      expect(
+        ReceiptTypeClassifier.classify(
+          'paytm\nMoney Received\n₹2\nFrom: Mr POONDLA MURALI\nTo: Punugoti Ashokachari',
+        ),
+        TransactionType.credit,
+      );
+    });
+
+    test('GPay debit OCR — You paid + To: merchant still debit', () {
+      expect(
+        ReceiptTypeClassifier.classify(
+          'Google Pay\nYou paid\n₹15\nCompleted\nTo: Zomato',
+        ),
         TransactionType.debit,
       );
     });

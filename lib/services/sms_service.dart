@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../models/sms_message.dart';
@@ -87,7 +88,16 @@ class SmsService {
       timestamp: DateTime.fromMillisecondsSinceEpoch(postTime),
       sender: map['address'] as String?,
     );
-    if (transaction == null) return null;
+    if (transaction == null) {
+      if (kDebugMode) {
+        final amount = TransactionParser.extractAmount(body);
+        debugPrint(
+          '[SmsService] parse failed sender=${map['address']} '
+          'amountExtracted=$amount body=${body.length > 120 ? '${body.substring(0, 120)}...' : body}',
+        );
+      }
+      return null;
+    }
 
     final enriched = TransactionParser.enrich(
       transaction.copyWith(capturedAt: capturedAt),

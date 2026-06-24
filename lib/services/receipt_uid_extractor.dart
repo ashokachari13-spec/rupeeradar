@@ -10,6 +10,13 @@ class ReceiptUidExtractor {
     RegExp(r'\b([0-9]{12,20})\b'),
   ];
 
+  /// PhonePe: "02:57 pm on 21 Jun 2026"
+  static final _timeOnDatePattern = RegExp(
+    r'(\d{1,2}):(\d{2})\s*(am|pm)\s+on\s+(\d{1,2})\s+'
+    r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{4})',
+    caseSensitive: false,
+  );
+
   static final _dateTimePatterns = [
     RegExp(
       r'(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s,]+(\d{4})(?:[\s,]+(\d{1,2}):(\d{2})(?:\s*(AM|PM|am|pm))?)?',
@@ -38,6 +45,23 @@ class ReceiptUidExtractor {
   }
 
   static DateTime? extractTransactionDateTime(String text) {
+    final timeOnDate = _timeOnDatePattern.firstMatch(text);
+    if (timeOnDate != null) {
+      try {
+        var hour = int.parse(timeOnDate.group(1)!);
+        final minute = int.parse(timeOnDate.group(2)!);
+        final ampm = timeOnDate.group(3)!.toLowerCase();
+        final day = int.parse(timeOnDate.group(4)!);
+        final month = _monthIndex(timeOnDate.group(5)!);
+        final year = int.parse(timeOnDate.group(6)!);
+        if (ampm == 'pm' && hour < 12) hour += 12;
+        if (ampm == 'am' && hour == 12) hour = 0;
+        return DateTime(year, month, day, hour, minute);
+      } catch (_) {
+        // fall through to other patterns
+      }
+    }
+
     for (final pattern in _dateTimePatterns) {
       final match = pattern.firstMatch(text);
       if (match == null) continue;

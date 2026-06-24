@@ -296,7 +296,7 @@ class S {
         PaymentSource.paytm => 'Paytm',
         PaymentSource.amazonPay => 'Amazon Pay',
         PaymentSource.cred => 'CRED',
-        PaymentSource.bhimUpi => _t(lang, 'UPI', 'UPI', 'UPI', 'UPI', 'UPI', 'UPI', 'UPI'),
+        PaymentSource.bhimUpi => _t(lang, 'BHIM', 'BHIM', 'BHIM', 'BHIM', 'BHIM', 'BHIM', 'BHIM'),
         PaymentSource.debitCard =>
             _t(lang, 'Debit Card', 'డెబిట్ కార్డ్', 'ಡೆಬಿಟ್ ಕಾರ್ಡ್', 'டெபிட் கார்டு', 'ഡെബിറ്റ് കാർഡ്', 'डेबिट कार्ड', 'डेबिट कार्ड'),
         PaymentSource.creditCard =>

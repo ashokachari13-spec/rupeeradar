@@ -56,11 +56,17 @@ class TransactionTypeClassifier {
   };
 
   static final _creditPriorityPatterns = [
+    RegExp(r'\bmoney\s+received\b', caseSensitive: false),
+    RegExp(r'\breceived\s+from\b', caseSensitive: false),
+    RegExp(r'\bcredited\s+to\b', caseSensitive: false),
+    RegExp(
+      r'from\s+(?!.*(?:@|\())[^\n]{2,60}\n(?:[^\n]+\n){0,4}?completed\b',
+      caseSensitive: false,
+    ),
     RegExp(r'\b(?:sent|paid)\s+(?:₹|rs\.?|inr)?\s*[\d,.]+\s+to\s+you\b', caseSensitive: false),
     RegExp(r'\b(?:sent|paid)\s+to\s+you\b', caseSensitive: false),
     RegExp(r'\bpaid\s+you\b(?:\s+(?:₹|rs\.?|inr)?\s*[\d,.]+)?', caseSensitive: false),
     RegExp(r'\b(?:sent|paid)\s+(?:₹|rs\.?|inr)?\s*[\d,.]+\s+you\b', caseSensitive: false),
-    RegExp(r'\bmoney\s+received\b', caseSensitive: false),
     RegExp(r'\breceived\s+(?:₹|rs\.?|inr)?\s*[\d,.]+', caseSensitive: false),
     RegExp(r'\b(?:₹|rs\.?|inr)\s*[\d,.]+\s+(?:credited|deposited|refunded)\b', caseSensitive: false),
     RegExp(r'\b(?:rs\.?|inr)\s*[\d,.]+\s+(?:credited|deposited|refunded)\b', caseSensitive: false),
@@ -94,7 +100,7 @@ class TransactionTypeClassifier {
       return _finalize(text, 0, 0, TransactionType.credit, reason: 'credit_priority');
     }
 
-    if (_matchesAny(_debitPriorityPatterns, lower)) {
+    if (_matchesAny(_debitPriorityPatterns, lower) && !_hasReceiptCreditAnchor(lower)) {
       return _finalize(text, 0, 0, TransactionType.debit, reason: 'debit_priority');
     }
 
@@ -156,6 +162,13 @@ class TransactionTypeClassifier {
         !RegExp(r'\bsent\s+to\s+you\b', caseSensitive: false).hasMatch(lower) &&
         !RegExp(r'\bsent\s+using\b', caseSensitive: false).hasMatch(lower)) {
       debitScore += 4;
+    }
+
+    if (_hasReceiptCreditAnchor(lower)) {
+      creditScore += 12;
+      if (RegExp(r'\bto:\s', caseSensitive: false).hasMatch(lower)) {
+        debitScore = (debitScore - 8).clamp(0, double.infinity);
+      }
     }
 
     if (packageName != null &&
@@ -231,7 +244,8 @@ class TransactionTypeClassifier {
       caseSensitive: false,
     );
     final gpayCredit = RegExp(
-      r'you\s+(?:have\s+)?received|received\s+₹|received\s+rs|money\s+received|'
+      r'you\s+(?:have\s+)?received|received\s+from|received\s+₹|received\s+rs|money\s+received|'
+      r'from\s+(?!.*(?:@|\())[^\n]{2,60}\n(?:[^\n]+\n){0,4}?completed|'
       r'(?:sent|paid)\s+(?:₹|rs\.?|inr)?\s*[\d,.]+\s+to\s+you\b|'
       r'\bpaid\s+you\b(?:\s+(?:₹|rs\.?|inr)?\s*[\d,.]+)?',
       caseSensitive: false,
@@ -239,11 +253,15 @@ class TransactionTypeClassifier {
 
     final phonePeDebit = RegExp(
       r'\bhas been sent to\s+(?!you\b)|'
+      r'\bpaid\s+to\b|'
+      r'\bdebited\s+from\b|'
       r'(?:paid|sent|debited)\s+(?:₹|rs\.?|inr)?\s*[\d,.]+\s+to\s+(?!you\b)|'
       r'money\s+(?:sent|debited)|debit\s+alert|transfer\s+successful.*sent\s+to\s+(?!you\b)',
       caseSensitive: false,
     );
     final phonePeCredit = RegExp(
+      r'\breceived\s+from\b|'
+      r'\bcredited\s+to\b|'
       r'(?:sent|paid)\s+(?:₹|rs\.?|inr)?\s*[\d,.]+\s+to\s+you\b|'
       r'(?:received|credited)\s+(?:₹|rs\.?|inr)?\s*[\d,.]+|money\s+received|credit\s+alert',
       caseSensitive: false,
@@ -310,9 +328,19 @@ class TransactionTypeClassifier {
 
   static bool _hasExplicitCreditSignal(String lower) {
     return _matchesAny(_creditPriorityPatterns, lower) ||
-        lower.contains('credited') ||
+        _hasReceiptCreditAnchor(lower) ||
         lower.contains('refund credited') ||
         lower.contains('cashback credited');
+  }
+
+  /// Receipt OCR anchors that mean money was received (ignore detail "To:" lines).
+  static bool _hasReceiptCreditAnchor(String lower) {
+    return RegExp(r'\bmoney\s+received\b|\breceived\s+from\b', caseSensitive: false)
+            .hasMatch(lower) ||
+        RegExp(
+          r'from\s+(?!.*(?:@|\())[^\n]{2,60}\n(?:[^\n]+\n){0,4}?completed\b',
+          caseSensitive: false,
+        ).hasMatch(lower);
   }
 
   static bool _isBankSender(String? sender) {

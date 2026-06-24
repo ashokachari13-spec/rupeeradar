@@ -212,6 +212,15 @@ void main() {
       expect(result.isTransaction, isTrue);
     });
 
+    test('accepts debited by INR bank SMS', () {
+      final result = TransactionDetector.detect(
+        text: 'Acct XX4938 debited by INR 15.00 on 24-JUN-26',
+        channel: CaptureChannel.sms,
+        sender: 'VM-HDFCBK',
+      );
+      expect(result.isTransaction, isTrue);
+    });
+
     test('rejects promotional bank SMS', () {
       expect(
         TransactionDetector.detect(

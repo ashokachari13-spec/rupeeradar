@@ -95,6 +95,48 @@ void main() {
         TransactionType.credit,
       );
     });
+
+    test('GPay receipt OCR — From header + Sent using + To: detail is credit', () {
+      expect(
+        TransactionTypeClassifier.classify(
+          'Google Pay\nFrom Pundala Murali\n₹2\nCompleted\n'
+          'To: PUNUGOTI ASHOKACHARI\nSent using Paytm UPI',
+          packageName: 'com.google.android.apps.nbu.paisa.user',
+        ),
+        TransactionType.credit,
+      );
+    });
+
+    test('PhonePe receipt OCR — Received from is credit', () {
+      expect(
+        TransactionTypeClassifier.classify(
+          'Transaction Successful\n10:04 pm on 21 Jun 2026\nReceived from\n'
+          'Murali Thammudu\nCredited to\nXXXXXX4938\n₹1',
+          packageName: 'com.phonepe.app',
+        ),
+        TransactionType.credit,
+      );
+    });
+
+    test('Paytm receipt OCR — Money Received + To: detail is credit', () {
+      expect(
+        TransactionTypeClassifier.classify(
+          'paytm\nMoney Received\n₹2\nFrom: Mr POONDLA MURALI\nTo: Punugoti Ashokachari',
+          packageName: 'net.one97.paytm',
+        ),
+        TransactionType.credit,
+      );
+    });
+
+    test('PhonePe receipt OCR — Paid to is debit', () {
+      expect(
+        TransactionTypeClassifier.classify(
+          'Transaction Successful\nPaid to\nRAVI SHETTY\nDebited from\nXXXXXX4938\n₹90',
+          packageName: 'com.phonepe.app',
+        ),
+        TransactionType.debit,
+      );
+    });
   });
 
   group('TransactionParser amount extraction', () {
@@ -116,7 +158,56 @@ void main() {
         timestamp: DateTime.now(),
       );
       expect(txn, isNotNull);
-      expect(txn!.type, TransactionType.debit);
+      expect(txn!.amount, 500);
+      expect(txn.type, TransactionType.debit);
+    });
+
+    test('parses bank SMS debited by INR', () {
+      final txn = TransactionParser.parse(
+        text:
+            'Dear Customer, Acct XX4938 debited by INR 15.00 on 24-JUN-26 UPI/zomato@hdfcbank',
+        captureChannel: CaptureChannel.sms,
+        timestamp: DateTime.now(),
+        sender: 'VM-HDFCBK',
+      );
+      expect(txn, isNotNull);
+      expect(txn!.amount, 15);
+      expect(txn.type, TransactionType.debit);
+    });
+
+    test('parses Paytm money received SMS', () {
+      final txn = TransactionParser.parse(
+        text:
+            'Money Received! Rs.2.00 added to your Paytm Wallet from Mr POONDLA MURALI',
+        captureChannel: CaptureChannel.sms,
+        timestamp: DateTime.now(),
+        sender: 'AD-PAYTMB',
+      );
+      expect(txn, isNotNull);
+      expect(txn!.amount, 2);
+      expect(txn.type, TransactionType.credit);
+    });
+
+    test('parses Rs has been debited SMS', () {
+      final txn = TransactionParser.parse(
+        text: 'Rs.15.00 has been debited from your A/c **4938 on 24-Jun-26',
+        captureChannel: CaptureChannel.sms,
+        timestamp: DateTime.now(),
+        sender: 'VM-SBIINB',
+      );
+      expect(txn, isNotNull);
+      expect(txn!.amount, 15);
+    });
+
+    test('picks txn amount over available balance in SMS', () {
+      final txn = TransactionParser.parse(
+        text: 'INR 15.00 debited from a/c *4938. Avl Bal INR 50000',
+        captureChannel: CaptureChannel.sms,
+        timestamp: DateTime.now(),
+        sender: 'VM-HDFCBK',
+      );
+      expect(txn, isNotNull);
+      expect(txn!.amount, 15);
     });
   });
 }

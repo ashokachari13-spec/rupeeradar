@@ -21,7 +21,17 @@ class TransactionParser {
   );
 
   static final _actionAmountPattern = RegExp(
-    r'(?:paid|sent|debited|credited|received|transfer(?:red|ring)?|deducted|withdrawn)\s+(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d{1,2})?)',
+    r'(?:paid|sent|debited|credited|received|transfer(?:red|ring)?|deducted|withdrawn|deposited)\s+(?:by|with|for|an amount of|amount of|amount)?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d{1,2})?)',
+    caseSensitive: false,
+  );
+
+  static final _amountBeforeVerbPattern = RegExp(
+    r'(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has been|is|was)\s+(?:debited|credited|paid|sent|transferred|deducted|withdrawn|deposited)',
+    caseSensitive: false,
+  );
+
+  static final _creditedForPattern = RegExp(
+    r'(?:credited|debited)\s+for\s+(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)',
     caseSensitive: false,
   );
 
@@ -36,7 +46,7 @@ class TransactionParser {
   );
 
   static final _smallRupeePattern = RegExp(
-    r'₹\s*(\d+(?:\.\d{1,2})?)',
+    r'₹\s*([\d,]+(?:\.\d{1,2})?)',
   );
 
   static final _merchantPatterns = [
@@ -206,6 +216,7 @@ class TransactionParser {
       return PaymentSource.phonePe;
     }
     if (lower.contains('paytm')) return PaymentSource.paytm;
+    if (lower.contains('bhim')) return PaymentSource.bhimUpi;
     if (lower.contains('amazon pay') || lower.contains('amazonpay')) {
       return PaymentSource.amazonPay;
     }
@@ -215,7 +226,7 @@ class TransactionParser {
     if (lower.contains('net banking') || lower.contains('netbanking')) {
       return PaymentSource.netBanking;
     }
-    if (lower.contains('upi') || lower.contains('vpa') || lower.contains('bhim')) {
+    if (lower.contains('upi') || lower.contains('vpa')) {
       return PaymentSource.bhimUpi;
     }
     if (_isBankSender(sender) || lower.contains('a/c') || lower.contains('account')) {
@@ -236,6 +247,8 @@ class TransactionParser {
       _rupeeSymbolPattern,
       _smallRupeePattern,
       _indianDashAmountPattern,
+      _amountBeforeVerbPattern,
+      _creditedForPattern,
       _actionAmountPattern,
       _amountBeforeCurrencyPattern,
     ]) {
@@ -247,18 +260,40 @@ class TransactionParser {
         var score = 10;
         final start = match.start.clamp(0, text.length);
         final end = match.end.clamp(0, text.length);
-        final contextStart = (start - 30).clamp(0, text.length);
-        final contextEnd = (end + 30).clamp(0, text.length);
+        final contextStart = (start - 40).clamp(0, text.length);
+        final contextEnd = (end + 40).clamp(0, text.length);
         final contextBefore = text.substring(contextStart, start).toLowerCase();
         final contextAfter = text.substring(end, contextEnd).toLowerCase();
-        if (RegExp(r'paid|sent|debited|credited|amount|total|₹|rs|recharge').hasMatch(contextBefore)) {
+        final context = '$contextBefore $contextAfter';
+        if (RegExp(
+          r'paid|sent|debited|credited|received|amount|total|₹|rs|recharge|towards|upi|transfer',
+        ).hasMatch(contextBefore)) {
           score += 5;
         }
-        if (RegExp(r'avl|available\s+bal|balance\s+is').hasMatch(contextAfter)) {
-          score -= 12;
+        if (RegExp(r'debited|credited|paid|sent|received|withdrawn|deposited|towards')
+            .hasMatch(context)) {
+          score += 8;
         }
-        if (RegExp(r'avl|available\s+bal|balance\s+is').hasMatch(contextBefore)) {
-          score -= 12;
+        final lowerText = text.toLowerCase();
+        for (final keyword in ['debited', 'credited', 'paid', 'sent', 'received', 'withdrawn']) {
+          final keywordIndex = lowerText.indexOf(keyword);
+          if (keywordIndex >= 0 && (start - keywordIndex).abs() <= 35) {
+            score += 12;
+            break;
+          }
+        }
+        final avlIndex = lowerText.indexOf('avl bal');
+        if (avlIndex < 0) {
+          final availableIndex = lowerText.indexOf('available bal');
+          if (availableIndex >= 0 && start > availableIndex) score -= 30;
+        } else if (start > avlIndex) {
+          score -= 30;
+        }
+        if (RegExp(r'avl|available\s+bal|balance\s+is|bal\s+is').hasMatch(contextAfter)) {
+          score -= 20;
+        }
+        if (RegExp(r'avl|available\s+bal|balance\s+is|bal\s+is').hasMatch(contextBefore)) {
+          score -= 20;
         }
         if (score > bestScore || (score == bestScore && (best == null || value > best))) {
           bestScore = score;

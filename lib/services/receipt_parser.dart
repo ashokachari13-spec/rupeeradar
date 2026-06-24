@@ -4,6 +4,7 @@ import '../models/transaction.dart';
 import 'ocr_line_extractor.dart';
 import 'receipt_app_detector.dart';
 import 'receipt_app_kind.dart';
+import 'receipt_parse_logger.dart';
 import 'receipt_parse_result.dart';
 import 'receipt_template_parser.dart';
 import 'receipt_text_utils.dart';
@@ -27,14 +28,29 @@ class ReceiptParser {
 
   static ReceiptParseResult? parseDocument(OcrDocument document) {
     final ocrRawText = document.fullText.trim();
-    if (ocrRawText.isEmpty) return null;
+    if (ocrRawText.isEmpty) {
+      ReceiptParseLogger.logParseFailed(reason: 'Empty OCR document');
+      return null;
+    }
 
     final normalized = ReceiptTextUtils.normalize(ocrRawText);
     final lines = ReceiptTextUtils.normalizeLines(document);
+    ReceiptParseLogger.logNormalizedText(ocrRawText, normalized);
+    ReceiptParseLogger.logOcrLines(lines, label: '3b. Normalized OCR lines');
+
     final app = ReceiptAppDetector.detect(normalized);
+    ReceiptParseLogger.logAppDetection(app, normalized);
 
     final template = ReceiptTemplateParser.parse(app, lines, normalized);
     if (template != null) {
+      ReceiptParseLogger.logTemplateMatch(
+        app: app,
+        amount: template.amount,
+        merchant: template.merchant,
+        type: template.type,
+        transactionUid: template.transactionUid,
+        confidence: template.confidence,
+      );
       return _buildResult(
         ocrRawText: ocrRawText,
         normalized: normalized,
@@ -53,7 +69,19 @@ class ReceiptParser {
     }
 
     final generic = _parseGeneric(lines, normalized);
-    if (generic == null) return null;
+    if (generic == null) {
+      ReceiptParseLogger.logParseFailed(
+        reason: 'No template match and generic parser found no amount',
+      );
+      return null;
+    }
+
+    ReceiptParseLogger.logGenericFallback(
+      amount: generic.amount,
+      merchant: generic.merchant,
+      type: generic.type,
+      confidence: generic.confidence,
+    );
 
     return _buildResult(
       ocrRawText: ocrRawText,

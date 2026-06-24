@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../models/transaction.dart';
 import 'receipt_ingest_guard.dart';
 import 'receipt_ocr_service.dart';
+import 'receipt_parse_logger.dart';
 import 'receipt_parse_result.dart';
 import 'transaction_parser.dart';
 
@@ -81,8 +82,11 @@ class ShareIntentService {
     _handlingShare = true;
 
     try {
+      ReceiptParseLogger.section('0. Share image handler');
+      ReceiptParseLogger.info('path=$path');
       final parseResult = await ReceiptOcrService.instance.parseReceiptImage(path);
       if (parseResult == null || parseResult.rawOcrText.trim().isEmpty) {
+        ReceiptParseLogger.warn('Opening review sheet with empty OCR');
         _finishShare();
         _controller.add(const ShareParseResult.failed(
           'Could not read text from screenshot. Open the payment success screen and share again.',
@@ -91,7 +95,8 @@ class ShareIntentService {
       }
 
       _controller.add(ShareParseResult.review(parseResult));
-    } catch (e) {
+    } catch (e, st) {
+      ReceiptParseLogger.logError(e, st);
       _finishShare();
       _controller.add(ShareParseResult.failed('Failed to parse receipt: $e'));
     }
