@@ -306,7 +306,11 @@ class TransactionRepository extends ChangeNotifier {
     final list = jsonDecode(raw) as List<dynamic>;
     final loaded = list
         .map((e) => TransactionParser.enrich(Transaction.fromJson(e as Map<String, dynamic>)))
-        .where((t) => !t.timestamp.isBefore(installTime))
+        .where(
+          (t) =>
+              !t.timestamp.isBefore(installTime) ||
+              t.captureChannel == CaptureChannel.receipt,
+        )
         .toList();
 
     _transactions
@@ -323,11 +327,6 @@ class TransactionRepository extends ChangeNotifier {
 
   Future<AddResult> _addFromReceiptUnlocked(Transaction receipt) async {
     ReceiptIngestGuard.instance.registerReceipt(receipt);
-
-    final installTime = await _installService.getInstallTime();
-    if (receipt.timestamp.isBefore(installTime)) {
-      return const AddResult.duplicate(DuplicateReason.general);
-    }
 
     final capturedAt = receipt.capturedAt ?? DateTime.now();
     final classified = TransactionParser.enrich(
