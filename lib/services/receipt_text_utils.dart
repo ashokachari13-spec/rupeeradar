@@ -198,7 +198,7 @@ class ReceiptTextUtils {
     final solo = soloAmountLine.firstMatch(trimmed);
     if (solo != null) {
       final value = parseAmount(solo.group(1));
-      if (value != null && value >= 1000 && !amountWithCurrency.hasMatch(trimmed)) {
+      if (value != null && value >= 25000 && !amountWithCurrency.hasMatch(trimmed)) {
         return null;
       }
       return value;

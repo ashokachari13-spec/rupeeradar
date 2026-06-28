@@ -202,6 +202,100 @@ void main() {
       expect(result.transaction!.timestamp.minute, 57);
     });
 
+    test('PhonePe strict rules — RECEIVED sample (T4 footer, Murali)', () {
+      final doc = _doc(
+        'Transaction Successful\n03:47 pm on 21 Jun 2026\nReceived from\n'
+        'Murali Thammudu\n+917842403035\nBanking Name : Pundala Murali\n'
+        'E Transfer Details\nPhonePe Transaction ID T2606211547474943313794\n'
+        'Credited to\nXXXXXX4938\nUTR: 938446634028\nPowered by\nLPID AXIS BANK\nT4',
+        [
+          const OcrLine(text: 'Transaction Successful', height: 32, top: 30, lineIndex: 0),
+          const OcrLine(text: '03:47 pm on 21 Jun 2026', height: 31, top: 76, lineIndex: 1),
+          const OcrLine(text: 'Received from', height: 31, top: 186, lineIndex: 2),
+          const OcrLine(text: 'Murali Thammudu', height: 40, top: 271, lineIndex: 3),
+          const OcrLine(text: '+917842403035', height: 28, top: 334, lineIndex: 4),
+          const OcrLine(text: 'Banking Name : Pundala Murali', height: 31, top: 453, lineIndex: 5),
+          const OcrLine(text: 'E Transfer Details', height: 36, top: 574, lineIndex: 6),
+          const OcrLine(text: 'PhonePe Transaction ID', height: 25, top: 662, lineIndex: 7),
+          const OcrLine(text: 'T2606211547474943313794', height: 28, top: 718, lineIndex: 8),
+          const OcrLine(text: 'Credited to', height: 25, top: 799, lineIndex: 9),
+          const OcrLine(text: 'XXXXXX4938', height: 30, top: 869, lineIndex: 10),
+          const OcrLine(text: 'UTR: 938446634028', height: 29, top: 949, lineIndex: 11),
+          const OcrLine(text: 'LPID AXIS BANK', height: 32, top: 1154, lineIndex: 13),
+          const OcrLine(text: 'T4', height: 33, top: 866, lineIndex: 14),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.transaction!.type, TransactionType.credit);
+      expect(result.transaction!.amount, 4);
+      expect(result.transaction!.merchant, 'Murali Thammudu');
+      expect(result.transaction!.transactionUid, '938446634028');
+    });
+
+    test('PhonePe strict rules — SPENT sample (R header, 785 footer, RAVISHETTY)', () {
+      final doc = _doc(
+        'Transaction Successful\nR\n03:13 pm on 26 Jun 2026\nPaid to\n'
+        'RAVISHETTY\nXXXXXX6764-2@ibl\nBanking Name : Ravishetty\n'
+        'EE Transfer Details\nPhonePe Transaction ID T2606261513078291268465\n'
+        'Debited from\nXXXXXX4938\nUTR: 782709036351\nPowered by\nUPI I YES BANK\n785\n785',
+        [
+          const OcrLine(text: 'Transaction Successful', height: 32, top: 30, lineIndex: 0),
+          const OcrLine(text: 'R', height: 28, top: 70, lineIndex: 1),
+          const OcrLine(text: '03:13 pm on 26 Jun 2026', height: 31, top: 100, lineIndex: 2),
+          const OcrLine(text: 'Paid to', height: 31, top: 186, lineIndex: 3),
+          const OcrLine(text: 'RAVISHETTY', height: 40, top: 271, lineIndex: 4),
+          const OcrLine(text: 'XXXXXX6764-2@ibl', height: 28, top: 334, lineIndex: 5),
+          const OcrLine(text: 'Banking Name : Ravishetty', height: 31, top: 453, lineIndex: 6),
+          const OcrLine(text: 'EE Transfer Details', height: 36, top: 574, lineIndex: 7),
+          const OcrLine(text: 'PhonePe Transaction ID', height: 25, top: 662, lineIndex: 8),
+          const OcrLine(text: 'T2606261513078291268465', height: 28, top: 718, lineIndex: 9),
+          const OcrLine(text: 'Debited from', height: 25, top: 799, lineIndex: 10),
+          const OcrLine(text: 'XXXXXX4938', height: 30, top: 869, lineIndex: 11),
+          const OcrLine(text: 'UTR: 782709036351', height: 29, top: 949, lineIndex: 12),
+          const OcrLine(text: '785', height: 33, top: 1100, lineIndex: 15),
+          const OcrLine(text: '785', height: 33, top: 1140, lineIndex: 16),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.transaction!.type, TransactionType.debit);
+      expect(result.transaction!.amount, 85);
+      expect(result.transaction!.merchant, 'RAVISHETTY');
+      expect(result.transaction!.transactionUid, '782709036351');
+    });
+
+    test('PhonePe strict rules — RECEIVED sample missing amount line (Murali1 glue)', () {
+      final doc = _doc(
+        'Transaction Successful\n10:04 pm on 21 Jun 2026\nReceived from\n'
+        'Murali Thammudu\n+917842403035\nBanking Name : Mr Poondla Murali1\n'
+        'Transfer Details\nPhonePe Transaction ID T2606212204145798854835\n'
+        'Credited to\nXXXXXX4938\nUTR: 503437928658',
+        [
+          const OcrLine(text: 'Transaction Successful', height: 32, top: 30, lineIndex: 0),
+          const OcrLine(text: '10:04 pm on 21 Jun 2026', height: 31, top: 76, lineIndex: 1),
+          const OcrLine(text: 'Received from', height: 31, top: 186, lineIndex: 2),
+          const OcrLine(text: 'Murali Thammudu', height: 40, top: 271, lineIndex: 3),
+          const OcrLine(text: '+917842403035', height: 28, top: 334, lineIndex: 4),
+          const OcrLine(text: 'Banking Name : Mr Poondla Murali1', height: 31, top: 453, lineIndex: 5),
+          const OcrLine(text: 'Transfer Details', height: 36, top: 574, lineIndex: 6),
+          const OcrLine(text: 'PhonePe Transaction ID', height: 25, top: 662, lineIndex: 7),
+          const OcrLine(text: 'T2606212204145798854835', height: 28, top: 718, lineIndex: 8),
+          const OcrLine(text: 'Credited to', height: 25, top: 799, lineIndex: 9),
+          const OcrLine(text: 'XXXXXX4938', height: 30, top: 869, lineIndex: 10),
+          const OcrLine(text: 'UTR: 503437928658', height: 29, top: 949, lineIndex: 11),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.transaction!.type, TransactionType.credit);
+      expect(result.transaction!.amount, 1);
+      expect(result.transaction!.merchant, 'Murali Thammudu');
+    });
+
     test('PhonePe credit receipt — Murali T4 OCR misread strips leading letter (device logs)', () {
       final doc = _doc(
         'Transaction Successful\n03:47 pm on 21 Jun 2026\nReceived from\n'

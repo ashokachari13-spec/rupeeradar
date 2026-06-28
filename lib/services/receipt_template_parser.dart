@@ -5,6 +5,7 @@ import 'ocr_line_extractor.dart';
 import 'receipt_app_kind.dart';
 import 'receipt_text_utils.dart';
 import 'receipt_uid_extractor.dart';
+import 'phone_pe_receipt_rules.dart';
 import 'transaction_parser.dart';
 
 /// Fields extracted by an app-specific receipt template.
@@ -127,62 +128,32 @@ class ReceiptTemplateParser {
   }
 
   static TemplateParseMatch? _parsePhonePe(List<OcrLine> lines, String fullText) {
-    final receivedFromIndex = lines.indexWhere(
-      (l) => RegExp(r'^received\s+from\b', caseSensitive: false).hasMatch(l.text.trim()),
-    );
-    final paidToIndex = lines.indexWhere(
-      (l) => RegExp(r'^paid\s+to\b', caseSensitive: false).hasMatch(l.text.trim()),
-    );
-    final isCredit = receivedFromIndex >= 0 &&
-        (paidToIndex < 0 || receivedFromIndex <= paidToIndex);
+    final type = PhonePeReceiptRules.strictType(lines);
+    if (type == null) return null;
 
-    final amount = ReceiptTextUtils.pickPhonePeHeaderAmount(lines);
+    final amount = PhonePeReceiptRules.strictAmount(lines, type);
     if (amount == null) return null;
 
-    String? merchant;
-    if (isCredit) {
-      merchant = _extractPhonePeCreditSender(lines, fullText);
-    } else {
-      if (paidToIndex >= 0 && paidToIndex + 1 < lines.length) {
-        final name = lines[paidToIndex + 1].text.trim();
-        if (name.length >= 2 &&
-            ReceiptTextUtils.amountFromLine(name) == null &&
-            !name.contains('@') &&
-            !ReceiptTextUtils.isRejectLine(name)) {
-          merchant = name;
-        }
+    var merchant = PhonePeReceiptRules.strictMerchant(lines, type);
+    if (type == TransactionType.credit) {
+      if (merchant == null || _looksGarbledPersonName(merchant)) {
+        merchant = _extractPhonePeCreditSender(lines, fullText);
       }
-      merchant ??= ReceiptTextUtils.lineAfterLabel(
-        lines,
-        RegExp(r'^paid\s+to\b', caseSensitive: false),
-      );
     }
 
-    final uid = ReceiptTextUtils.firstMatch(
-          fullText,
-          RegExp(r'utr[:\s#-]*([0-9]{8,})', caseSensitive: false),
-        ) ??
-        ReceiptTextUtils.firstMatch(
-          fullText,
-          RegExp(
-            r'phonepe\s+transaction\s+id[:\s#-]*([A-Za-z0-9]{8,})',
-            caseSensitive: false,
-          ),
-        );
+    final uid = PhonePeReceiptRules.strictUid(fullText);
 
     final cleanMerchant = _cleanMerchant(merchant);
-    final type = isCredit ? TransactionType.credit : TransactionType.debit;
-    var confidence = isCredit ? 0.88 : 0.86;
-    if (cleanMerchant != null) confidence += 0.08;
-    if (uid != null) confidence += 0.05;
-    if (isCredit ? receivedFromIndex >= 0 : paidToIndex >= 0) confidence += 0.03;
+    var confidence = type == TransactionType.credit ? 0.92 : 0.90;
+    if (cleanMerchant != null) confidence += 0.06;
+    if (uid != null) confidence += 0.02;
 
     return TemplateParseMatch(
       amount: amount,
       merchant: cleanMerchant,
       type: type,
       transactionUid: uid?.toUpperCase(),
-      transactionAt: ReceiptUidExtractor.extractTransactionDateTime(fullText),
+      transactionAt: PhonePeReceiptRules.strictTimestamp(fullText),
       paymentSource: PaymentSource.phonePe,
       confidence: confidence.clamp(0, 1),
       category: TransactionParser.detectCategory(
