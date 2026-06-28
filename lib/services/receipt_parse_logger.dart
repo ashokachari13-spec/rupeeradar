@@ -78,7 +78,7 @@ class ReceiptParseLogger {
 
   static void logTemplateMatch({
     required ReceiptAppKind app,
-    required double amount,
+    double? amount,
     String? merchant,
     required TransactionType type,
     String? transactionUid,
@@ -87,7 +87,7 @@ class ReceiptParseLogger {
   }) {
     section('5. Template parser');
     info('app=${app.name}');
-    info('amount=$amount');
+    info('amount=${amount ?? "(missing)"}');
     info('merchant=${merchant ?? "(none)"}');
     info('type=${type.name}');
     info('transactionUid=${transactionUid ?? "(none)"}');

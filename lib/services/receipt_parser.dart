@@ -43,6 +43,10 @@ class ReceiptParser {
 
     final template = ReceiptTemplateParser.parse(app, lines, normalized);
     if (template != null) {
+      final amountMissing = template.amount == null || template.amount! <= 0;
+      final notes = amountMissing
+          ? 'Matched ${app.name} receipt template — amount not detected, please enter'
+          : 'Matched ${app.name} receipt template';
       ReceiptParseLogger.logTemplateMatch(
         app: app,
         amount: template.amount,
@@ -50,6 +54,7 @@ class ReceiptParser {
         type: template.type,
         transactionUid: template.transactionUid,
         confidence: template.confidence,
+        note: amountMissing ? 'amount missing' : null,
       );
       return _buildResult(
         ocrRawText: ocrRawText,
@@ -64,7 +69,7 @@ class ReceiptParser {
         paymentSource: template.paymentSource,
         confidence: template.confidence,
         category: template.category,
-        parseNotes: 'Matched ${app.name} receipt template',
+        parseNotes: notes,
       );
     }
 
@@ -104,7 +109,7 @@ class ReceiptParser {
     required String normalized,
     required List<OcrLine> lines,
     required ReceiptAppKind app,
-    required double amount,
+    double? amount,
     String? merchant,
     required TransactionType type,
     String? transactionUid,
@@ -114,6 +119,7 @@ class ReceiptParser {
     ExpenseCategory? category,
     String? parseNotes,
   }) {
+    final resolvedAmount = (amount != null && amount > 0) ? amount : 0.0;
     final txnAt = transactionAt ?? ReceiptUidExtractor.extractTransactionDateTime(normalized) ?? DateTime.now();
     final resolvedCategory = category ??
         TransactionParser.detectCategory(
@@ -122,7 +128,7 @@ class ReceiptParser {
           type: type,
         );
     final fingerprint = ReceiptUidExtractor.buildFingerprint(
-      amount: amount,
+      amount: resolvedAmount > 0 ? resolvedAmount : 1,
       type: type.name,
       merchant: merchant,
       transactionUid: transactionUid,
@@ -131,7 +137,7 @@ class ReceiptParser {
 
     final transaction = Transaction(
       id: Transaction.generateId(),
-      amount: amount,
+      amount: resolvedAmount,
       type: type,
       merchant: merchant,
       rawText: ocrRawText,

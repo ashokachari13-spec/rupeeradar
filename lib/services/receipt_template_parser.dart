@@ -5,13 +5,14 @@ import 'ocr_line_extractor.dart';
 import 'receipt_app_kind.dart';
 import 'receipt_text_utils.dart';
 import 'receipt_uid_extractor.dart';
+import 'google_pay_receipt_rules.dart';
 import 'phone_pe_receipt_rules.dart';
 import 'transaction_parser.dart';
 
 /// Fields extracted by an app-specific receipt template.
 class TemplateParseMatch {
   const TemplateParseMatch({
-    required this.amount,
+    this.amount,
     this.merchant,
     required this.type,
     this.transactionUid,
@@ -21,7 +22,7 @@ class TemplateParseMatch {
     required this.category,
   });
 
-  final double amount;
+  final double? amount;
   final String? merchant;
   final TransactionType type;
   final String? transactionUid;
@@ -69,7 +70,7 @@ class ReceiptTemplateParser {
               allowLine: (line) =>
                   !RegExp(r'rupees\s+.+\s+only', caseSensitive: false).hasMatch(line.text),
             ));
-    if (amount == null) return null;
+    final type = isCredit ? TransactionType.credit : TransactionType.debit;
 
     final String? merchant;
     if (isCredit) {
@@ -106,10 +107,10 @@ class ReceiptTemplateParser {
     );
 
     final cleanMerchant = _cleanMerchant(merchant);
-    final type = isCredit ? TransactionType.credit : TransactionType.debit;
     var confidence = isCredit ? 0.86 : 0.84;
     if (cleanMerchant != null) confidence += 0.08;
     if (uid != null) confidence += 0.05;
+    if (amount == null) confidence = (confidence * 0.75).clamp(0, 0.84);
 
     return TemplateParseMatch(
       amount: amount,
@@ -132,7 +133,6 @@ class ReceiptTemplateParser {
     if (type == null) return null;
 
     final amount = PhonePeReceiptRules.strictAmount(lines, type);
-    if (amount == null) return null;
 
     var merchant = PhonePeReceiptRules.strictMerchant(lines, type);
     if (type == TransactionType.credit) {
@@ -147,6 +147,7 @@ class ReceiptTemplateParser {
     var confidence = type == TransactionType.credit ? 0.92 : 0.90;
     if (cleanMerchant != null) confidence += 0.06;
     if (uid != null) confidence += 0.02;
+    if (amount == null) confidence = (confidence * 0.75).clamp(0, 0.84);
 
     return TemplateParseMatch(
       amount: amount,
@@ -165,41 +166,26 @@ class ReceiptTemplateParser {
   }
 
   static TemplateParseMatch? _parseGooglePay(List<OcrLine> lines, String fullText) {
-    final lower = fullText.toLowerCase();
-    final isCredit = _isGooglePayCredit(lower, lines);
-    final isDebit = !isCredit;
+    final type = GooglePayReceiptRules.strictType(lines);
+    if (type == null) return null;
 
-    final amount = ReceiptTextUtils.pickGooglePayAmount(lines);
-    if (amount == null) return null;
+    final amount = GooglePayReceiptRules.strictAmount(lines, type);
 
-    final merchant = isCredit
-        ? _extractGooglePayCreditSender(lines, fullText)
-        : _extractGooglePayDebitMerchant(fullText, lines);
-
-    final uid = ReceiptTextUtils.firstMatch(
-          fullText,
-          RegExp(r'upi\s+transaction\s+id[:\s#-]*([0-9]{8,})', caseSensitive: false),
-        ) ??
-        ReceiptTextUtils.firstMatch(
-          fullText,
-          RegExp(
-            r'google\s+transaction\s+id[:\s#-]*([A-Za-z0-9]{6,})',
-            caseSensitive: false,
-          ),
-        );
+    final merchant = GooglePayReceiptRules.strictMerchant(lines, type);
+    final uid = GooglePayReceiptRules.strictUid(fullText, lines);
 
     final cleanMerchant = _cleanMerchant(merchant);
-    var confidence = isCredit ? 0.82 : 0.86;
-    if (cleanMerchant != null) confidence += 0.1;
-    if (uid != null) confidence += 0.05;
+    var confidence = type == TransactionType.credit ? 0.90 : 0.92;
+    if (cleanMerchant != null) confidence += 0.06;
+    if (uid != null) confidence += 0.02;
+    if (amount == null) confidence = (confidence * 0.75).clamp(0, 0.84);
 
-    final type = isDebit ? TransactionType.debit : TransactionType.credit;
     return TemplateParseMatch(
       amount: amount,
       merchant: cleanMerchant,
       type: type,
       transactionUid: uid?.toUpperCase(),
-      transactionAt: ReceiptUidExtractor.extractTransactionDateTime(fullText),
+      transactionAt: GooglePayReceiptRules.strictTimestamp(fullText),
       paymentSource: PaymentSource.googlePay,
       confidence: confidence.clamp(0, 1),
       category: TransactionParser.detectCategory(
@@ -208,112 +194,6 @@ class ReceiptTemplateParser {
         type: type,
       ),
     );
-  }
-
-  static bool _isGooglePayCredit(String lower, List<OcrLine> lines) {
-    if (RegExp(r'you\s+paid|paid\s+to|sent\s+to|payment\s+sent', caseSensitive: false)
-        .hasMatch(lower)) {
-      return false;
-    }
-
-    // Debit details card: "From {you} (State Bank…)" — not a received-money header.
-    if (_hasGooglePayDebitDetailFrom(lines)) return false;
-
-    // Credit header: simple "From {sender}" above Completed / amount (not bank details).
-    if (_hasGooglePayCreditHeaderFrom(lines)) return true;
-
-    if (RegExp(r'money\s+received|payment\s+received|received\s+from', caseSensitive: false)
-        .hasMatch(lower)) {
-      return true;
-    }
-
-    return false;
-  }
-
-  static bool _hasGooglePayCreditHeaderFrom(List<OcrLine> lines) {
-    final completedTop = lines
-        .where(
-          (l) => RegExp(r'^completed\b', caseSensitive: false).hasMatch(l.text.trim()),
-        )
-        .map((l) => l.top)
-        .fold<double?>(null, (min, t) => min == null || t < min ? t : min);
-
-    for (final line in lines) {
-      if (completedTop != null && line.top > completedTop + 30) continue;
-      if (_isGooglePayCreditStyleFromLine(line.text.trim())) return true;
-    }
-    return false;
-  }
-
-  static bool _hasGooglePayDebitDetailFrom(List<OcrLine> lines) {
-    for (final line in lines) {
-      final trimmed = line.text.trim();
-      if (!RegExp(r'^from\b', caseSensitive: false).hasMatch(trimmed)) continue;
-      if (trimmed.contains('(') ||
-          trimmed.contains('@') ||
-          RegExp(
-            r'state\s+bank|bank\s+of|\bsbi\b|\bhdfc\b|\baxis\b|\bicici\b',
-            caseSensitive: false,
-          ).hasMatch(trimmed)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  static bool _isGooglePayCreditStyleFromLine(String line) {
-    final match = RegExp(r'^from\s+(.+)$', caseSensitive: false).firstMatch(line);
-    if (match == null) return false;
-    final name = match.group(1)!.trim();
-    if (name.length < 2) return false;
-    if (name.contains('@') || name.contains('(')) return false;
-    if (RegExp(
-      r'\bbank\b|\bsbi\b|\bhdfc\b|\baxis\b|\bicici\b',
-      caseSensitive: false,
-    ).hasMatch(name)) {
-      return false;
-    }
-    return true;
-  }
-
-  /// Sender on GPay credit receipts — "From Pundala Murali", not "To: {your name}".
-  static String? _extractGooglePayCreditSender(List<OcrLine> lines, String fullText) {
-    for (final line in lines) {
-      final trimmed = line.text.trim();
-      if (!_isGooglePayCreditStyleFromLine(trimmed)) continue;
-      final inline = RegExp(r'^from\s+(.+)$', caseSensitive: false).firstMatch(trimmed);
-      final name = inline?.group(1)?.trim();
-      if (name != null && name.length >= 2) return name;
-    }
-
-    return ReceiptTextUtils.firstMatch(
-          fullText,
-          RegExp(r'from:\s*([^\n•]+)', caseSensitive: false),
-        ) ??
-        ReceiptTextUtils.firstMatch(
-          fullText,
-          RegExp(r'from\s+([A-Za-z][^\n•]+)', caseSensitive: false),
-        );
-  }
-
-  static String? _extractGooglePayDebitMerchant(String fullText, List<OcrLine> lines) {
-    for (final line in lines) {
-      final trimmed = line.text.trim();
-      final toMatch = RegExp(r'^to:?\s*(.+)$', caseSensitive: false).firstMatch(trimmed);
-      if (toMatch != null) {
-        final name = toMatch.group(1)!.trim();
-        if (name.length >= 2 && !name.contains('@')) return name;
-      }
-    }
-
-    return ReceiptTextUtils.firstMatch(
-          fullText,
-          RegExp(r'(?:you\s+)?paid\s+to[:\s]+([^\n]+)', caseSensitive: false),
-        ) ??
-        ReceiptTextUtils.firstMatch(
-          fullText,
-          RegExp(r'to:?\s*([^\n@]+)', caseSensitive: false),
-        );
   }
 
   static TemplateParseMatch? _parseBhim(List<OcrLine> lines, String fullText) {
@@ -326,7 +206,6 @@ class ReceiptTemplateParser {
           lines,
           requireCurrency: true,
         );
-    if (amount == null) return null;
 
     final merchant = ReceiptTextUtils.lineAfterLabel(
           lines,
@@ -359,6 +238,7 @@ class ReceiptTemplateParser {
     var confidence = 0.88;
     if (cleanMerchant != null) confidence += 0.07;
     if (uid != null) confidence += 0.05;
+    if (amount == null) confidence = (confidence * 0.75).clamp(0, 0.84);
 
     return TemplateParseMatch(
       amount: amount,

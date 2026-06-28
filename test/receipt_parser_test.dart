@@ -166,6 +166,71 @@ void main() {
       expect(result.transaction!.transactionUid, '617587697825');
     });
 
+    test('Google Pay strict rules — RECEIVED sample (From Gs GANESH ₹500)', () {
+      final doc = _doc(
+        'From Gs GANESH\n+91 93607 02739\n500\n125294086320\n'
+        '25 Jun 2026, 6:13 pm\nState Bank of India 4938\nUPI transaction ID\n'
+        'Completed\nTo: PUNUGOTI ASHOKACHARI\nFrom: RAJAGANESH GS (HDFC Bank)\n'
+        'Google Pay • ashokachari0412@oksbi\nGoogle transaction ID\nCICAgNjdqJHYRW',
+        [
+          const OcrLine(text: 'From Gs GANESH', height: 32, top: 30, lineIndex: 0),
+          const OcrLine(text: '+91 93607 02739', height: 28, top: 75, lineIndex: 1),
+          const OcrLine(text: '500', height: 44, top: 120, lineIndex: 2),
+          const OcrLine(text: '125294086320', height: 28, top: 170, lineIndex: 3),
+          const OcrLine(text: '25 Jun 2026, 6:13 pm', height: 28, top: 210, lineIndex: 4),
+          const OcrLine(text: 'State Bank of India 4938', height: 28, top: 250, lineIndex: 5),
+          const OcrLine(text: 'UPI transaction ID', height: 25, top: 290, lineIndex: 6),
+          const OcrLine(text: 'Completed', height: 25, top: 330, lineIndex: 7),
+          const OcrLine(text: 'To: PUNUGOTI ASHOKACHARI', height: 28, top: 370, lineIndex: 8),
+          const OcrLine(text: 'From: RAJAGANESH GS (HDFC Bank)', height: 28, top: 410, lineIndex: 9),
+          const OcrLine(text: 'Google transaction ID', height: 25, top: 450, lineIndex: 10),
+          const OcrLine(text: 'CICAgNjdqJHYRW', height: 28, top: 490, lineIndex: 11),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.app, ReceiptAppKind.googlePay);
+      expect(result.transaction!.type, TransactionType.credit);
+      expect(result.transaction!.amount, 500);
+      expect(result.transaction!.merchant, 'Gs GANESH');
+      expect(result.transaction!.transactionUid, '125294086320');
+    });
+
+    test('Google Pay strict rules — RECEIVED without OCR amount pre-fills fields', () {
+      final doc = _doc(
+        'From Murali Pundla\n+9178424 03035\n21 Jun 2026, 10:05 pm\n'
+        'UPI transaction ID\nTesting\nState Bank of India 4938\n653814828496\n'
+        'Completed\nTo: PUNUGOTI ASHOKACHARI\nFrom: Mr POONDLA MURALI1 (Bank Of Maharashtra)\n'
+        'Google transaction ID\nCICAgNiNrfW8OQ',
+        [
+          const OcrLine(text: 'From Murali Pundla', height: 32, top: 390, lineIndex: 0),
+          const OcrLine(text: '+9178424 03035', height: 37, top: 444, lineIndex: 1),
+          const OcrLine(text: '21 Jun 2026, 10:05 pm', height: 35, top: 969, lineIndex: 2),
+          const OcrLine(text: 'UPI transaction ID', height: 37, top: 1285, lineIndex: 3),
+          const OcrLine(text: 'Testing', height: 41, top: 743, lineIndex: 4),
+          const OcrLine(text: 'State Bank of India 4938', height: 33, top: 1146, lineIndex: 5),
+          const OcrLine(text: '653814828496', height: 30, top: 1351, lineIndex: 6),
+          const OcrLine(text: 'Completed', height: 37, top: 857, lineIndex: 7),
+          const OcrLine(text: 'To: PUNUGOTI ASHOKACHARI', height: 30, top: 1443, lineIndex: 8),
+          const OcrLine(text: 'From: Mr POONDLA MURALI1 (Bank Of Maharashtra)', height: 36, top: 1596, lineIndex: 9),
+          const OcrLine(text: 'Google transaction ID', height: 37, top: 1806, lineIndex: 10),
+          const OcrLine(text: 'CICAgNiNrfW8OQ', height: 38, top: 1869, lineIndex: 11),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.app, ReceiptAppKind.googlePay);
+      expect(result.hasAmount, isFalse);
+      expect(result.needsAttention, isTrue);
+      expect(result.transaction!.type, TransactionType.credit);
+      expect(result.transaction!.merchant, 'Murali Pundla');
+      expect(result.transaction!.transactionUid, '653814828496');
+      expect(result.transaction!.amount, 0);
+      expect(result.parseNotes, contains('amount not detected'));
+    });
+
     test('PhonePe credit receipt — Ganesh ₹2 footer amount (OCR layout from device)', () {
       final doc = _doc(
         'Transaction Successful\n02:57 pm on 21 Jun 2026\nReceived from\n'
