@@ -1,0 +1,335 @@
+import '../models/transaction.dart';
+import 'ocr_line_extractor.dart';
+import 'receipt_text_utils.dart';
+import 'receipt_uid_extractor.dart';
+
+/// Strict BHIM receipt rules derived from real OCR samples.
+///
+/// ## RECEIVED sample (credit)
+/// ```
+/// Banking Name
+/// NPCI BHIM
+/// Transaction ID
+/// 103081049006
+/// Credited account        ← type anchor
+/// 6.00                    ← amount (bare)
+/// Received                ← credit confirm
+/// Date & Time
+/// 9th Apr 26, 10:40 am
+/// ```
+///
+/// ## SPENT sample (debit)
+/// ```
+/// Banking Name
+/// Google Play
+/// Transaction ID
+/// Paid to Google          ← type anchor
+/// 7159.00                 ← amount (bare)
+/// 120010941796
+/// Date & Time
+/// 28th Jun 26, 02:12
+/// ```
+class BhimReceiptRules {
+  BhimReceiptRules._();
+
+  static final _creditedAccount = RegExp(r'^credited\s+account\b', caseSensitive: false);
+  static final _paidTo = RegExp(r'^paid\s+to\b', caseSensitive: false);
+  static final _received = RegExp(r'^received\b$', caseSensitive: false);
+  static final _debitedFrom = RegExp(r'^debited\s+from\b', caseSensitive: false);
+  static final _bankingName = RegExp(r'^banking\s+name\b', caseSensitive: false);
+  static final _skipAmountLine = RegExp(
+    r'process\s+details|transaction\s+id|banking\s+name|date\s*&?\s*time|share|'
+    r'screenshot|paid\s+to|credited\s+account|^received\b|debited\s+from|powered\s+by|'
+    r'bhim\b|unified\s+payment|@|^\+?\d{10,}$|state\s+bank|remarks|from\s+upi|'
+    r'split\s+this|more\s+details|hide\s+details|bharat\s+interface',
+    caseSensitive: false,
+  );
+  static final _sevenPrefixMisreadShape = RegExp(r'^7\d,\d{3}$');
+  static final _sevenThousandsGrouping = RegExp(r'^7,\d{3}');
+
+  /// B1–B5: Type from BHIM-specific anchor lines.
+  static TransactionType? strictType(List<OcrLine> lines, String fullText) {
+    final creditedIdx = _lineIndex(lines, _creditedAccount);
+    final paidToIdx = _lineIndex(lines, _paidTo);
+    final receivedIdx = _lineIndex(lines, _received);
+    final debitedIdx = _lineIndex(lines, _debitedFrom);
+
+    if (creditedIdx >= 0) return TransactionType.credit;
+    if (receivedIdx >= 0 && paidToIdx < 0) return TransactionType.credit;
+    if (debitedIdx >= 0) return TransactionType.debit;
+    if (paidToIdx >= 0) return TransactionType.debit;
+
+    final lower = fullText.toLowerCase();
+    if (RegExp(r'\bcredited\s+account\b').hasMatch(lower) &&
+        !RegExp(r'\bpaid\s+to\b').hasMatch(lower)) {
+      return TransactionType.credit;
+    }
+    if (RegExp(r'\bpaid\s+to\b').hasMatch(lower)) return TransactionType.debit;
+    if (RegExp(r'\bdebited\s+from\b').hasMatch(lower)) return TransactionType.debit;
+
+    return null;
+  }
+
+  /// B6–B9: Merchant from Banking Name label or Paid to line.
+  static String? strictMerchant(List<OcrLine> lines, TransactionType type) {
+    final bankingMerchant = _lineAfterLabel(lines, _bankingName);
+    if (bankingMerchant != null && _isValidMerchantName(bankingMerchant)) {
+      return bankingMerchant;
+    }
+
+    if (type == TransactionType.debit) {
+      final paidToIdx = _lineIndex(lines, _paidTo);
+      if (paidToIdx >= 0) {
+        final match = RegExp(
+          r'^paid\s+to\s+(.+)$',
+          caseSensitive: false,
+        ).firstMatch(lines[paidToIdx].text.trim());
+        if (match != null) {
+          final name = match.group(1)!.trim();
+          if (_isValidMerchantName(name)) return name;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  /// B10–B17: Amount from type-specific zone with multi-hypothesis scoring.
+  static double? strictAmount(List<OcrLine> lines, TransactionType type) {
+    if (type == TransactionType.credit) {
+      final anchorIdx = _lineIndex(lines, _creditedAccount);
+      if (anchorIdx < 0) return null;
+      final start = anchorIdx + 1;
+      final end = _creditAmountEndIndex(lines, start);
+      if (start >= end) return null;
+      return _bestAmountFromLines(lines.sublist(start, end));
+    }
+
+    final anchorIdx = _lineIndex(lines, _paidTo);
+    if (anchorIdx < 0) return null;
+    final start = anchorIdx + 1;
+    final end = _debitAmountEndIndex(lines, start);
+    if (start >= end) return null;
+    return _bestAmountFromLines(lines.sublist(start, end));
+  }
+
+  static DateTime? strictTimestamp(String fullText) =>
+      ReceiptUidExtractor.extractTransactionDateTime(fullText);
+
+  /// B18: Transaction ID — may appear several lines after the label on BHIM receipts.
+  static String? strictUid(String fullText, List<OcrLine> lines) {
+    final inline = ReceiptTextUtils.firstMatch(
+      fullText,
+      RegExp(r'transaction\s+id[:\s#-]*([0-9]{8,})', caseSensitive: false),
+    );
+    if (inline != null) return inline;
+
+    final labelIdx = _lineIndex(
+      lines,
+      RegExp(r'^transaction\s+id\b', caseSensitive: false),
+    );
+    if (labelIdx < 0) return null;
+
+    final sameLine = RegExp(
+      r'transaction\s+id[:\s#-]*([0-9]{8,})',
+      caseSensitive: false,
+    ).firstMatch(lines[labelIdx].text);
+    if (sameLine != null) return sameLine.group(1);
+
+    for (var i = labelIdx + 1; i < lines.length && i <= labelIdx + 10; i++) {
+      final trimmed = lines[i].text.trim();
+      if (trimmed.isEmpty) continue;
+      if (_paidTo.hasMatch(trimmed) || _creditedAccount.hasMatch(trimmed)) continue;
+      if (RegExp(r'^banking\s+name\b|^date\s*&?\s*time\b', caseSensitive: false).hasMatch(trimmed)) {
+        break;
+      }
+
+      final compact = trimmed.replaceAll(RegExp(r'[\s,.]'), '');
+      final digits = RegExp(r'^(\d{10,})').firstMatch(compact);
+      if (digits != null) return digits.group(1);
+    }
+
+    return null;
+  }
+
+  static int _creditAmountEndIndex(List<OcrLine> lines, int start) {
+    final patterns = [
+      RegExp(r'^process\s+details\b', caseSensitive: false),
+      _received,
+      RegExp(r'^state\s+bank', caseSensitive: false),
+      RegExp(r'^date\s*&?\s*time\b', caseSensitive: false),
+      RegExp(r'^remarks\b', caseSensitive: false),
+      RegExp(r'^debited\s+from\b', caseSensitive: false),
+    ];
+    return _firstIndexAfter(lines, start, patterns);
+  }
+
+  static int _debitAmountEndIndex(List<OcrLine> lines, int start) {
+    final patterns = [
+      RegExp(r'^share\b', caseSensitive: false),
+      RegExp(r'^date\s*&?\s*time\b', caseSensitive: false),
+      RegExp(r'^more\s+details\b', caseSensitive: false),
+      RegExp(r'^remarks\b', caseSensitive: false),
+      _bankingName,
+    ];
+    return _firstIndexAfter(lines, start, patterns);
+  }
+
+  static int _firstIndexAfter(List<OcrLine> lines, int start, List<RegExp> patterns) {
+    for (var i = start; i < lines.length; i++) {
+      final trimmed = lines[i].text.trim();
+      for (final pattern in patterns) {
+        if (pattern.hasMatch(trimmed)) return i;
+      }
+    }
+    return lines.length;
+  }
+
+  static String? _lineAfterLabel(List<OcrLine> lines, RegExp label) {
+    final idx = _lineIndex(lines, label);
+    if (idx < 0 || idx + 1 >= lines.length) return null;
+    return lines[idx + 1].text.trim();
+  }
+
+  static bool _isValidMerchantName(String name) {
+    if (name.length < 2 || name.length > 80) return false;
+    if (name.contains('@')) return false;
+    if (RegExp(r'^bhim\b', caseSensitive: false).hasMatch(name)) return false;
+    if (RegExp(r"^bharat'?s own", caseSensitive: false).hasMatch(name)) return false;
+    if (ReceiptTextUtils.isBareReferenceNumber(name)) return false;
+    return true;
+  }
+
+  static int _lineIndex(List<OcrLine> lines, RegExp pattern) {
+    for (var i = 0; i < lines.length; i++) {
+      if (pattern.hasMatch(lines[i].text.trim())) return i;
+    }
+    return -1;
+  }
+
+  static double? _bestAmountFromLines(List<OcrLine> lines) {
+    if (lines.isEmpty) return null;
+
+    final maxHeight = lines.map((l) => l.height).reduce((a, b) => a > b ? a : b);
+    final amountScores = <double, double>{};
+    final amountLineHits = <double, int>{};
+
+    for (final line in lines) {
+      final trimmed = line.text.trim();
+      if (trimmed.isEmpty || _skipAmountLine.hasMatch(trimmed)) continue;
+      if (ReceiptTextUtils.isBareReferenceNumber(trimmed)) continue;
+      if (ReceiptTextUtils.looksLikeTimeLine(trimmed)) continue;
+
+      final hypotheses = _hypothesesFromLine(trimmed);
+      if (hypotheses.isEmpty) continue;
+
+      final heightScore = maxHeight > 0 ? (line.height / maxHeight) * 40 : 0.0;
+      for (final h in hypotheses) {
+        amountScores[h.amount] = (amountScores[h.amount] ?? 0) + h.score + heightScore;
+        amountLineHits[h.amount] = (amountLineHits[h.amount] ?? 0) + 1;
+      }
+    }
+
+    if (amountScores.isEmpty) return null;
+
+    for (final entry in amountLineHits.entries) {
+      if (entry.value >= 2) {
+        amountScores[entry.key] = (amountScores[entry.key] ?? 0) + 35 * (entry.value - 1);
+      }
+    }
+
+    double? best;
+    var bestScore = -1.0;
+    for (final entry in amountScores.entries) {
+      if (entry.value > bestScore) {
+        bestScore = entry.value;
+        best = entry.key;
+      }
+    }
+    return best;
+  }
+
+  static List<_AmountHypothesis> _hypothesesFromLine(String line) {
+    final trimmed = line.trim();
+    final compact = trimmed.replaceAll(RegExp(r'[\s]'), '');
+    final hasCurrency = ReceiptTextUtils.amountWithCurrency.hasMatch(trimmed) ||
+        ReceiptTextUtils.amountBeforeCurrency.hasMatch(trimmed);
+
+    final globalRaw = ReceiptTextUtils.amountFromLine(trimmed);
+    final zoneRaw = ReceiptTextUtils.amountFromLine(trimmed, allowLargeSolo: true);
+    final letterMisread = ReceiptTextUtils.ocrMisreadAmountFromLine(trimmed);
+    final stripSeven = _tryStripSevenMisread(trimmed, globalRaw);
+
+    final byAmount = <double, _AmountHypothesis>{};
+
+    void add(double? amount, double score) {
+      if (amount == null || amount <= 0) return;
+      final existing = byAmount[amount];
+      if (existing == null || score > existing.score) {
+        byAmount[amount] = _AmountHypothesis(amount, score);
+      }
+    }
+
+    if (zoneRaw != null) {
+      var score = 10.0;
+      if (hasCurrency) score += 30;
+      if (zoneRaw < 25000) {
+        score += 15;
+      } else if (!_looksLikeSevenPrefixMisread(compact)) {
+        score += 10;
+      }
+      if (globalRaw == null && zoneRaw >= 25000 && !_looksLikeSevenPrefixMisread(compact)) {
+        score -= 10;
+      }
+      add(zoneRaw, score);
+    }
+
+    if (letterMisread != null && letterMisread != zoneRaw) {
+      add(letterMisread, 22);
+    }
+
+    if (stripSeven != null) {
+      var score = 8.0;
+      if (globalRaw == null) score += 28;
+      if (_looksLikeSevenPrefixMisread(compact)) score += 22;
+      if (zoneRaw != null && stripSeven < zoneRaw / 5) score -= 8;
+      add(stripSeven, score);
+    }
+
+    final solo = RegExp(r'^([\d,]+(?:\.\d{1,2})?)$').firstMatch(trimmed);
+    if (solo != null && zoneRaw == null && letterMisread == null) {
+      add(ReceiptTextUtils.parseAmount(solo.group(1)), 5);
+    }
+
+    return byAmount.values.toList();
+  }
+
+  static bool _looksLikeSevenPrefixMisread(String compact) =>
+      _sevenPrefixMisreadShape.hasMatch(compact) ||
+      RegExp(r'^7\d{4,}$').hasMatch(compact.replaceAll(',', ''));
+
+  static double? _tryStripSevenMisread(String trimmed, double? globalRaw) {
+    final compact = trimmed.replaceAll(RegExp(r'[\s]'), '');
+    if (_sevenThousandsGrouping.hasMatch(compact)) return null;
+
+    final digits = compact.replaceAll(',', '');
+    if (digits.length < 2 || !digits.startsWith('7')) return null;
+    if (globalRaw != null && globalRaw < 25000) return null;
+
+    final stripped = ReceiptTextUtils.parseAmount(digits.substring(1));
+    if (stripped == null || stripped <= 0) return null;
+
+    if (_looksLikeSevenPrefixMisread(compact) || globalRaw == null) {
+      return stripped;
+    }
+
+    return null;
+  }
+}
+
+class _AmountHypothesis {
+  const _AmountHypothesis(this.amount, this.score);
+
+  final double amount;
+  final double score;
+}

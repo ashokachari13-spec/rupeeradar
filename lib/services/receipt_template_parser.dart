@@ -5,7 +5,9 @@ import 'ocr_line_extractor.dart';
 import 'receipt_app_kind.dart';
 import 'receipt_text_utils.dart';
 import 'receipt_uid_extractor.dart';
+import 'bhim_receipt_rules.dart';
 import 'google_pay_receipt_rules.dart';
+import 'paytm_receipt_rules.dart';
 import 'phone_pe_receipt_rules.dart';
 import 'transaction_parser.dart';
 
@@ -48,68 +50,17 @@ class ReceiptTemplateParser {
   }
 
   static TemplateParseMatch? _parsePaytm(List<OcrLine> lines, String fullText) {
-    final isCredit = RegExp(r'money\s+received', caseSensitive: false).hasMatch(fullText);
+    final type = PaytmReceiptRules.strictType(lines);
+    if (type == null) return null;
 
-    final amount = isCredit
-        ? (ReceiptTextUtils.amountNearLabel(
-              lines,
-              RegExp(r'money\s+received', caseSensitive: false),
-              searchLines: 4,
-            ) ??
-            ReceiptTextUtils.pickLargestFontAmount(
-              lines,
-              allowLine: (line) =>
-                  !RegExp(r'rupees\s+.+\s+only', caseSensitive: false).hasMatch(line.text),
-            ))
-        : (ReceiptTextUtils.amountNearLabel(
-              lines,
-              RegExp(r'paid\s+successfully', caseSensitive: false),
-            ) ??
-            ReceiptTextUtils.pickLargestFontAmount(
-              lines,
-              allowLine: (line) =>
-                  !RegExp(r'rupees\s+.+\s+only', caseSensitive: false).hasMatch(line.text),
-            ));
-    final type = isCredit ? TransactionType.credit : TransactionType.debit;
-
-    final String? merchant;
-    if (isCredit) {
-      merchant = ReceiptTextUtils.firstMatch(
-            fullText,
-            RegExp(r'from:\s*([^\n]+)', caseSensitive: false),
-          ) ??
-          ReceiptTextUtils.lineAfterLabel(
-            lines,
-            RegExp(r'^from:\s*(.*)$', caseSensitive: false),
-          ) ??
-          ReceiptTextUtils.lineAfterLabel(
-            lines,
-            RegExp(r'^from\b', caseSensitive: false),
-          );
-    } else {
-      merchant = ReceiptTextUtils.firstMatch(
-            fullText,
-            RegExp(r'to:\s*([^\n]+)', caseSensitive: false),
-          ) ??
-          ReceiptTextUtils.lineAfterLabel(
-            lines,
-            RegExp(r'^to:\s*(.*)$', caseSensitive: false),
-          ) ??
-          ReceiptTextUtils.lineAfterLabel(
-            lines,
-            RegExp(r'^to\b', caseSensitive: false),
-          );
-    }
-
-    final uid = ReceiptTextUtils.firstMatch(
-      fullText,
-      RegExp(r'upi\s+ref\s+no[:\s#-]*([0-9]{8,})', caseSensitive: false),
-    );
+    final amount = PaytmReceiptRules.strictAmount(lines, type);
+    final merchant = PaytmReceiptRules.strictMerchant(lines, type);
+    final uid = PaytmReceiptRules.strictUid(fullText, lines);
 
     final cleanMerchant = _cleanMerchant(merchant);
-    var confidence = isCredit ? 0.86 : 0.84;
-    if (cleanMerchant != null) confidence += 0.08;
-    if (uid != null) confidence += 0.05;
+    var confidence = type == TransactionType.credit ? 0.90 : 0.88;
+    if (cleanMerchant != null) confidence += 0.06;
+    if (uid != null) confidence += 0.04;
     if (amount == null) confidence = (confidence * 0.75).clamp(0, 0.84);
 
     return TemplateParseMatch(
@@ -117,7 +68,7 @@ class ReceiptTemplateParser {
       merchant: cleanMerchant,
       type: type,
       transactionUid: uid?.toUpperCase(),
-      transactionAt: ReceiptUidExtractor.extractTransactionDateTime(fullText),
+      transactionAt: PaytmReceiptRules.strictTimestamp(fullText),
       paymentSource: PaymentSource.paytm,
       confidence: confidence.clamp(0, 1),
       category: TransactionParser.detectCategory(
@@ -197,61 +148,31 @@ class ReceiptTemplateParser {
   }
 
   static TemplateParseMatch? _parseBhim(List<OcrLine> lines, String fullText) {
-    final amount = ReceiptTextUtils.amountNearLabel(
-          lines,
-          RegExp(r'paid\s+to', caseSensitive: false),
-          searchLines: 3,
-        ) ??
-        ReceiptTextUtils.pickLargestFontAmount(
-          lines,
-          requireCurrency: true,
-        );
+    final type = BhimReceiptRules.strictType(lines, fullText);
+    if (type == null) return null;
 
-    final merchant = ReceiptTextUtils.lineAfterLabel(
-          lines,
-          RegExp(r'^banking\s+name\b', caseSensitive: false),
-        ) ??
-        ReceiptTextUtils.firstMatch(
-          fullText,
-          RegExp(r'banking\s+name[:\s]*([^\n]+)', caseSensitive: false),
-        ) ??
-        ReceiptTextUtils.firstMatch(
-          fullText,
-          RegExp(r'paid\s+to\s+([^\n₹]+)', caseSensitive: false),
-        );
-
-    String? uid = ReceiptTextUtils.firstMatch(
-      fullText,
-      RegExp(r'transaction\s+id[:\s#-]*([0-9]{8,})', caseSensitive: false),
-    );
-    if (uid == null) {
-      final idIndex = lines.indexWhere(
-        (l) => RegExp(r'^transaction\s+id\b', caseSensitive: false).hasMatch(l.text.trim()),
-      );
-      if (idIndex >= 0 && idIndex + 1 < lines.length) {
-        final next = lines[idIndex + 1].text.trim();
-        if (ReceiptTextUtils.isBareReferenceNumber(next)) uid = next;
-      }
-    }
+    final amount = BhimReceiptRules.strictAmount(lines, type);
+    final merchant = BhimReceiptRules.strictMerchant(lines, type);
+    final uid = BhimReceiptRules.strictUid(fullText, lines);
 
     final cleanMerchant = _cleanMerchant(merchant);
-    var confidence = 0.88;
-    if (cleanMerchant != null) confidence += 0.07;
-    if (uid != null) confidence += 0.05;
+    var confidence = type == TransactionType.credit ? 0.90 : 0.88;
+    if (cleanMerchant != null) confidence += 0.06;
+    if (uid != null) confidence += 0.04;
     if (amount == null) confidence = (confidence * 0.75).clamp(0, 0.84);
 
     return TemplateParseMatch(
       amount: amount,
       merchant: cleanMerchant,
-      type: TransactionType.debit,
+      type: type,
       transactionUid: uid?.toUpperCase(),
-      transactionAt: ReceiptUidExtractor.extractTransactionDateTime(fullText),
+      transactionAt: BhimReceiptRules.strictTimestamp(fullText),
       paymentSource: PaymentSource.bhimUpi,
       confidence: confidence.clamp(0, 1),
       category: TransactionParser.detectCategory(
         fullText,
         merchant: cleanMerchant,
-        type: TransactionType.debit,
+        type: type,
       ),
     );
   }
