@@ -369,15 +369,12 @@ class TransactionRepository extends ChangeNotifier {
   ) async {
     final existing = _transactions[existingIndex];
 
-    if (existing.captureChannel == CaptureChannel.receipt &&
-        existing.id != classified.id &&
-        existing.receiptFingerprint == classified.receiptFingerprint) {
-      return const AddResult.duplicate(DuplicateReason.receiptFingerprint);
-    }
-
     _transactions[existingIndex] = classified.copyWith(
       id: existing.id,
       capturedAt: capturedAt,
+      captureChannel: CaptureChannel.receipt,
+      amount: classified.amount > 0 ? classified.amount : existing.amount,
+      type: classified.type,
     );
     await _persist();
     _notify();

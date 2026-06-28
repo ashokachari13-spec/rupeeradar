@@ -45,6 +45,16 @@ void main() {
         ReceiptAppKind.bhim,
       );
     });
+
+    test('BHIM template wins over Paytm when Banking Name + Paid to present', () {
+      expect(
+        ReceiptAppDetector.detect(
+          'Banking Name\nGoogle Play\nPaid to Google\n'
+          'UPI Ref No: 120010941796\nBHARAT INTERFACE FOR MONEY\nBHIM | UPI',
+        ),
+        ReceiptAppKind.bhim,
+      );
+    });
   });
 
   group('ReceiptParser app templates', () {
@@ -782,6 +792,78 @@ void main() {
       expect(result.transaction!.merchant, 'NPCI BHIM');
       expect(result.transaction!.type, TransactionType.credit);
       expect(result.transaction!.transactionUid, '103081049006');
+    });
+
+    test('BHIM credit receipt — tick/OCR zero noise before 6.00 (user device OCR)', () {
+      final doc = _doc(
+        'BHIM\nBanking Name\nNPCI BHIM\nCredited account\n0\n6.00\n'
+        'Process details\nReceived\nDate & Time\n9th Apr 26, 10:40 am',
+        [
+          const OcrLine(text: 'BHIM', height: 14, top: 0, lineIndex: 0),
+          const OcrLine(text: 'Banking Name', height: 12, top: 20, lineIndex: 1),
+          const OcrLine(text: 'NPCI BHIM', height: 18, top: 40, lineIndex: 2),
+          const OcrLine(text: 'Credited account', height: 16, top: 70, lineIndex: 3),
+          const OcrLine(text: '0', height: 20, top: 95, lineIndex: 4),
+          const OcrLine(text: '6.00', height: 48, top: 120, lineIndex: 5),
+          const OcrLine(text: 'Process details', height: 12, top: 175, lineIndex: 6),
+          const OcrLine(text: 'Received', height: 14, top: 195, lineIndex: 7),
+          const OcrLine(text: 'Date & Time', height: 12, top: 220, lineIndex: 8),
+          const OcrLine(text: '9th Apr 26, 10:40 am', height: 12, top: 240, lineIndex: 9),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.app, ReceiptAppKind.bhim);
+      expect(result.transaction!.amount, 6);
+      expect(result.transaction!.type, TransactionType.credit);
+      expect(result.transaction!.merchant, 'NPCI BHIM');
+      expect(result.transaction!.paymentSource, PaymentSource.bhimUpi);
+    });
+
+    test('BHIM credit receipt — From UPL ID typo + full user OCR layout', () {
+      final doc = _doc(
+        'BHIM\nBanking Name\nNPCI BHIM\nTransaction ID\n103081049006 O\n'
+        'From UPL ID\nbhimcashback@hdfcbank\nCredited account\n6.00\nReceived\n'
+        'BHARAT INTERFACE FOR MONEY\nPOWERED BY BHIM| UPI',
+        [
+          const OcrLine(text: 'BHIM', height: 14, top: 0, lineIndex: 0),
+          const OcrLine(text: 'Banking Name', height: 12, top: 20, lineIndex: 1),
+          const OcrLine(text: 'NPCI BHIM', height: 18, top: 40, lineIndex: 2),
+          const OcrLine(text: 'Transaction ID', height: 12, top: 70, lineIndex: 3),
+          const OcrLine(text: '103081049006 O', height: 14, top: 90, lineIndex: 4),
+          const OcrLine(text: 'From UPL ID', height: 12, top: 115, lineIndex: 5),
+          const OcrLine(text: 'bhimcashback@hdfcbank', height: 12, top: 135, lineIndex: 6),
+          const OcrLine(text: 'Credited account', height: 16, top: 160, lineIndex: 7),
+          const OcrLine(text: '6.00', height: 48, top: 185, lineIndex: 8),
+          const OcrLine(text: 'Received', height: 14, top: 240, lineIndex: 9),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result!.app, ReceiptAppKind.bhim);
+      expect(result.transaction!.type, TransactionType.credit);
+      expect(result.transaction!.amount, 6);
+      expect(result.transaction!.paymentSource, PaymentSource.bhimUpi);
+    });
+
+    test('BHIM debit — ₹ misread as 7 prefix on short amount (72 → 2)', () {
+      final doc = _doc(
+        'BHIM\nBanking Name\nShop\nPaid to Shop\n72\nTransaction ID\n120010941796',
+        [
+          const OcrLine(text: 'BHIM', height: 14, top: 0, lineIndex: 0),
+          const OcrLine(text: 'Banking Name', height: 12, top: 20, lineIndex: 1),
+          const OcrLine(text: 'Shop', height: 16, top: 40, lineIndex: 2),
+          const OcrLine(text: 'Paid to Shop', height: 16, top: 65, lineIndex: 3),
+          const OcrLine(text: '72', height: 44, top: 90, lineIndex: 4),
+          const OcrLine(text: 'Transaction ID', height: 12, top: 140, lineIndex: 5),
+          const OcrLine(text: '120010941796', height: 12, top: 160, lineIndex: 6),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result!.transaction!.amount, 2);
+      expect(result.transaction!.type, TransactionType.debit);
     });
 
     test('does not pick UTR as amount on Paytm receipt', () {

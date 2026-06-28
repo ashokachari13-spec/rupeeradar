@@ -191,9 +191,11 @@ class TransactionParser {
 
     return transaction.copyWith(
       type: type,
+      amount: transaction.amount,
       paymentSource: paymentSource,
       category: category,
       isAutoDebit: isAutoDebit,
+      captureChannel: preserveReceiptFields ? CaptureChannel.receipt : transaction.captureChannel,
     );
   }
 

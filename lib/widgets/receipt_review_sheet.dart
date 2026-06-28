@@ -20,8 +20,8 @@ class ReceiptReviewSheet extends StatefulWidget {
 
   final ReceiptParseResult parseResult;
 
-  static Future<bool> show(BuildContext context, ReceiptParseResult parseResult) {
-    return showModalBottomSheet<bool>(
+  static Future<Transaction?> show(BuildContext context, ReceiptParseResult parseResult) {
+    return showModalBottomSheet<Transaction?>(
       context: context,
       isScrollControlled: true,
       isDismissible: false,
@@ -30,7 +30,7 @@ class ReceiptReviewSheet extends StatefulWidget {
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: ReceiptReviewSheet(parseResult: parseResult),
       ),
-    ).then((saved) => saved ?? false);
+    );
   }
 
   @override
@@ -63,7 +63,15 @@ class _ReceiptReviewSheetState extends State<ReceiptReviewSheet> {
     _type = draft?.type ?? TransactionType.debit;
     _paymentSource = draft?.paymentSource ?? _paymentSourceForApp(_result.app);
     _category = draft?.category ?? ExpenseCategory.other;
-    _date = draft?.timestamp ?? DateTime.now();
+    _date = _sanitizeReceiptTimestamp(draft?.timestamp ?? DateTime.now());
+  }
+
+  /// OCR dates can land outside the active period filter; clamp obvious misreads.
+  static DateTime _sanitizeReceiptTimestamp(DateTime parsed) {
+    final now = DateTime.now();
+    if (parsed.isAfter(now.add(const Duration(days: 1)))) return now;
+    if (parsed.isBefore(now.subtract(const Duration(days: 730)))) return now;
+    return parsed;
   }
 
   PaymentSource _paymentSourceForApp(ReceiptAppKind app) => switch (app) {
@@ -95,7 +103,9 @@ class _ReceiptReviewSheetState extends State<ReceiptReviewSheet> {
 
     final draft = _result.transaction;
     final merchant = _merchantController.text.trim();
-    final txnAt = DateTime(_date.year, _date.month, _date.day, _date.hour, _date.minute);
+    final txnAt = _sanitizeReceiptTimestamp(
+      DateTime(_date.year, _date.month, _date.day, _date.hour, _date.minute),
+    );
     final category = TransactionParser.detectCategory(
       _result.rawOcrText,
       merchant: merchant.isEmpty ? null : merchant,
@@ -124,6 +134,8 @@ class _ReceiptReviewSheetState extends State<ReceiptReviewSheet> {
         .copyWith(
           amount: amount,
           type: _type,
+          rawText: _result.rawOcrText,
+          captureChannel: CaptureChannel.receipt,
           paymentSource: _paymentSource,
           category: category,
           merchant: merchant.isEmpty ? null : merchant,
@@ -138,9 +150,9 @@ class _ReceiptReviewSheetState extends State<ReceiptReviewSheet> {
     if (!mounted) return;
     setState(() => _saving = false);
 
-    if (addResult.isAdded) {
+    if (addResult.isAdded && addResult.transaction != null) {
       if (Navigator.of(context).canPop()) {
-        Navigator.of(context).pop(true);
+        Navigator.of(context).pop(addResult.transaction);
       }
       return;
     }

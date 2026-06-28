@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/expense_category.dart';
 import '../models/payment_source.dart';
 import '../models/period_filter.dart';
+import '../models/transaction.dart';
 import '../services/transaction_repository.dart';
 
 class FilterPreferencesService extends ChangeNotifier {
@@ -86,5 +87,24 @@ class FilterPreferencesService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_chartKey, value.name);
     notifyListeners();
+  }
+
+  /// Expands the active period filter when [transaction] falls outside it
+  /// (e.g. receipt saved while "Today" is selected but dated this month).
+  Future<void> ensureTransactionVisible(Transaction transaction) async {
+    if (PeriodFilterHelper.isWithinPeriod(transaction.timestamp, _periodFilter)) {
+      return;
+    }
+
+    for (final period in [
+      PeriodFilter.month,
+      PeriodFilter.quarter,
+      PeriodFilter.year,
+    ]) {
+      if (PeriodFilterHelper.isWithinPeriod(transaction.timestamp, period)) {
+        await setPeriodFilter(period);
+        return;
+      }
+    }
   }
 }

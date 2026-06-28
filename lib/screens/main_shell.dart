@@ -128,12 +128,16 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     if (!mounted) return;
 
     if (result.needsReview && result.receiptParseResult != null) {
-      final saved = await ReceiptReviewSheet.show(context, result.receiptParseResult!);
+      final savedTxn = await ReceiptReviewSheet.show(context, result.receiptParseResult!);
       ShareIntentService.instance.completeImageShare();
       if (!mounted) return;
-      if (saved) {
+      if (savedTxn != null) {
+        await FilterPreferencesService.instance.ensureTransactionVisible(savedTxn);
         await CategoryThresholdService.instance.checkThresholds();
-        _showSnack('Transaction added from receipt');
+        if (mounted) {
+          setState(() => _homeAnimationKey++);
+          _showSnack('Transaction added from receipt');
+        }
       }
       return;
     }
@@ -141,9 +145,13 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     if (result.isSuccess && result.transaction != null) {
       final addResult = await _repository.addFromReceipt(result.transaction!);
       ReceiptIngestGuard.instance.endShareProcessing();
-      if (addResult.isAdded) {
+      if (addResult.isAdded && addResult.transaction != null) {
+        await FilterPreferencesService.instance.ensureTransactionVisible(addResult.transaction!);
         await CategoryThresholdService.instance.checkThresholds();
-        _showSnack(addResult.message);
+        if (mounted) {
+          setState(() => _homeAnimationKey++);
+          _showSnack(addResult.message);
+        }
       } else if (addResult.isDuplicate) {
         _showSnack(addResult.message);
       }

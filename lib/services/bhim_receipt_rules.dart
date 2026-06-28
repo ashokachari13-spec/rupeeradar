@@ -3,7 +3,7 @@ import 'ocr_line_extractor.dart';
 import 'receipt_text_utils.dart';
 import 'receipt_uid_extractor.dart';
 
-/// Strict BHIM receipt rules derived from real OCR samples.
+/// Strict BHIM receipt rules (B0–B23) derived from real OCR samples.
 ///
 /// ## RECEIVED sample (credit)
 /// ```
@@ -11,11 +11,10 @@ import 'receipt_uid_extractor.dart';
 /// NPCI BHIM
 /// Transaction ID
 /// 103081049006
+/// From UPI ID
 /// Credited account        ← type anchor
-/// 6.00                    ← amount (bare)
+/// 6.00                    ← amount (bare; skip tick/OCR noise lines)
 /// Received                ← credit confirm
-/// Date & Time
-/// 9th Apr 26, 10:40 am
 /// ```
 ///
 /// ## SPENT sample (debit)
@@ -26,26 +25,32 @@ import 'receipt_uid_extractor.dart';
 /// Paid to Google          ← type anchor
 /// 7159.00                 ← amount (bare)
 /// 120010941796
-/// Date & Time
-/// 28th Jun 26, 02:12
 /// ```
 class BhimReceiptRules {
   BhimReceiptRules._();
 
-  static final _creditedAccount = RegExp(r'^credited\s+account\b', caseSensitive: false);
+  static final _creditedAccount = RegExp(r'^credited\s+acc(?:ount)?\b', caseSensitive: false);
   static final _paidTo = RegExp(r'^paid\s+to\b', caseSensitive: false);
   static final _received = RegExp(r'^received\b$', caseSensitive: false);
   static final _debitedFrom = RegExp(r'^debited\s+from\b', caseSensitive: false);
+  static final _fromUpiId = RegExp(r'^from\s+up[l]?i\s+id\b', caseSensitive: false);
   static final _bankingName = RegExp(r'^banking\s+name\b', caseSensitive: false);
   static final _skipAmountLine = RegExp(
     r'process\s+details|transaction\s+id|banking\s+name|date\s*&?\s*time|share|'
     r'screenshot|paid\s+to|credited\s+account|^received\b|debited\s+from|powered\s+by|'
-    r'bhim\b|unified\s+payment|@|^\+?\d{10,}$|state\s+bank|remarks|from\s+upi|'
-    r'split\s+this|more\s+details|hide\s+details|bharat\s+interface',
+    r'^bhim\b|unified\s+payment|@|^\+?\d{10,}$|state\s+bank|remarks|from\s+upi|'
+    r'split\s+this|more\s+details|hide\s+details|bharat\s+interface|payment\s+received\s+by|'
+    r'payment\s+initiated|bhimcashback|npci',
     caseSensitive: false,
   );
   static final _sevenPrefixMisreadShape = RegExp(r'^7\d,\d{3}$');
   static final _sevenThousandsGrouping = RegExp(r'^7,\d{3}');
+  static final _glyphNoiseLine = RegExp(
+    r'^[0OoO\.✓√✔vV\|\-–—_]+$', 
+  );
+  static final _tickNoiseLine = RegExp(
+    r'^[\u2713\u2714\u221A\u2713\uFFFD]{1,3}$',
+  );
 
   /// B1–B5: Type from BHIM-specific anchor lines.
   static TransactionType? strictType(List<OcrLine> lines, String fullText) {
@@ -53,18 +58,24 @@ class BhimReceiptRules {
     final paidToIdx = _lineIndex(lines, _paidTo);
     final receivedIdx = _lineIndex(lines, _received);
     final debitedIdx = _lineIndex(lines, _debitedFrom);
+    final fromUpiIdx = _lineIndex(lines, _fromUpiId);
 
+    if (creditedIdx >= 0 && paidToIdx >= 0) {
+      return creditedIdx < paidToIdx ? TransactionType.credit : TransactionType.debit;
+    }
     if (creditedIdx >= 0) return TransactionType.credit;
     if (receivedIdx >= 0 && paidToIdx < 0) return TransactionType.credit;
+    if (fromUpiIdx >= 0 && paidToIdx < 0 && (receivedIdx >= 0 || creditedIdx >= 0)) {
+      return TransactionType.credit;
+    }
     if (debitedIdx >= 0) return TransactionType.debit;
     if (paidToIdx >= 0) return TransactionType.debit;
 
     final lower = fullText.toLowerCase();
-    if (RegExp(r'\bcredited\s+account\b').hasMatch(lower) &&
-        !RegExp(r'\bpaid\s+to\b').hasMatch(lower)) {
-      return TransactionType.credit;
-    }
-    if (RegExp(r'\bpaid\s+to\b').hasMatch(lower)) return TransactionType.debit;
+    final hasCredited = RegExp(r'\bcredited\s+acc(?:ount)?\b').hasMatch(lower);
+    final hasPaidTo = RegExp(r'\bpaid\s+to\b').hasMatch(lower);
+    if (hasCredited && !hasPaidTo) return TransactionType.credit;
+    if (hasPaidTo && !hasCredited) return TransactionType.debit;
     if (RegExp(r'\bdebited\s+from\b').hasMatch(lower)) return TransactionType.debit;
 
     return null;
@@ -94,15 +105,29 @@ class BhimReceiptRules {
     return null;
   }
 
-  /// B10–B17: Amount from type-specific zone with multi-hypothesis scoring.
+  /// B12–B20: Amount from type-specific zone with multi-hypothesis scoring.
   static double? strictAmount(List<OcrLine> lines, TransactionType type) {
     if (type == TransactionType.credit) {
       final anchorIdx = _lineIndex(lines, _creditedAccount);
-      if (anchorIdx < 0) return null;
-      final start = anchorIdx + 1;
-      final end = _creditAmountEndIndex(lines, start);
-      if (start >= end) return null;
-      return _bestAmountFromLines(lines.sublist(start, end));
+      if (anchorIdx >= 0) {
+        final start = anchorIdx + 1;
+        final end = _creditAmountEndIndex(lines, start);
+        if (start < end) {
+          final fromCredited = _bestAmountFromLines(lines.sublist(start, end));
+          if (fromCredited != null) return fromCredited;
+        }
+      }
+
+      // Fallback: bare amount between Received and Process details / State Bank.
+      final receivedIdx = _lineIndex(lines, _received);
+      if (receivedIdx >= 0) {
+        final start = receivedIdx + 1;
+        final end = _creditAmountEndIndex(lines, start);
+        if (start < end) {
+          return _bestAmountFromLines(lines.sublist(start, end));
+        }
+      }
+      return null;
     }
 
     final anchorIdx = _lineIndex(lines, _paidTo);
@@ -116,7 +141,7 @@ class BhimReceiptRules {
   static DateTime? strictTimestamp(String fullText) =>
       ReceiptUidExtractor.extractTransactionDateTime(fullText);
 
-  /// B18: Transaction ID — may appear several lines after the label on BHIM receipts.
+  /// B21: Transaction ID — may appear several lines after the label on BHIM receipts.
   static String? strictUid(String fullText, List<OcrLine> lines) {
     final inline = ReceiptTextUtils.firstMatch(
       fullText,
@@ -152,6 +177,8 @@ class BhimReceiptRules {
     return null;
   }
 
+  static bool lineLooksLikeAmount(String line) => _hypothesesFromLine(line).isNotEmpty;
+
   static int _creditAmountEndIndex(List<OcrLine> lines, int start) {
     final patterns = [
       RegExp(r'^process\s+details\b', caseSensitive: false),
@@ -160,6 +187,7 @@ class BhimReceiptRules {
       RegExp(r'^date\s*&?\s*time\b', caseSensitive: false),
       RegExp(r'^remarks\b', caseSensitive: false),
       RegExp(r'^debited\s+from\b', caseSensitive: false),
+      _fromUpiId,
     ];
     return _firstIndexAfter(lines, start, patterns);
   }
@@ -194,10 +222,22 @@ class BhimReceiptRules {
   static bool _isValidMerchantName(String name) {
     if (name.length < 2 || name.length > 80) return false;
     if (name.contains('@')) return false;
-    if (RegExp(r'^bhim\b', caseSensitive: false).hasMatch(name)) return false;
+    if (RegExp(r'^bhim\s*-', caseSensitive: false).hasMatch(name)) return false;
     if (RegExp(r"^bharat'?s own", caseSensitive: false).hasMatch(name)) return false;
     if (ReceiptTextUtils.isBareReferenceNumber(name)) return false;
+    if (RegExp(r'^payment\s+received\s+by\b', caseSensitive: false).hasMatch(name)) {
+      return false;
+    }
     return true;
+  }
+
+  static bool _isGlyphNoiseLine(String line) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty || trimmed.length > 4) return false;
+    if (_glyphNoiseLine.hasMatch(trimmed)) return true;
+    if (_tickNoiseLine.hasMatch(trimmed)) return true;
+    if (RegExp(r'^0+\.?0*$').hasMatch(trimmed)) return true;
+    return false;
   }
 
   static int _lineIndex(List<OcrLine> lines, RegExp pattern) {
@@ -217,6 +257,7 @@ class BhimReceiptRules {
     for (final line in lines) {
       final trimmed = line.text.trim();
       if (trimmed.isEmpty || _skipAmountLine.hasMatch(trimmed)) continue;
+      if (_isGlyphNoiseLine(trimmed)) continue;
       if (ReceiptTextUtils.isBareReferenceNumber(trimmed)) continue;
       if (ReceiptTextUtils.looksLikeTimeLine(trimmed)) continue;
 
@@ -238,6 +279,11 @@ class BhimReceiptRules {
       }
     }
 
+    // B17: deprioritize spurious zero from green-tick OCR when other amounts exist.
+    if (amountScores.length > 1 && amountScores.containsKey(0)) {
+      amountScores.remove(0);
+    }
+
     double? best;
     var bestScore = -1.0;
     for (final entry in amountScores.entries) {
@@ -251,6 +297,8 @@ class BhimReceiptRules {
 
   static List<_AmountHypothesis> _hypothesesFromLine(String line) {
     final trimmed = line.trim();
+    if (_isGlyphNoiseLine(trimmed)) return const [];
+
     final compact = trimmed.replaceAll(RegExp(r'[\s]'), '');
     final hasCurrency = ReceiptTextUtils.amountWithCurrency.hasMatch(trimmed) ||
         ReceiptTextUtils.amountBeforeCurrency.hasMatch(trimmed);
@@ -273,6 +321,7 @@ class BhimReceiptRules {
     if (zoneRaw != null) {
       var score = 10.0;
       if (hasCurrency) score += 30;
+      if (RegExp(r'\.\d{1,2}$').hasMatch(trimmed.replaceAll(',', ''))) score += 12;
       if (zoneRaw < 25000) {
         score += 15;
       } else if (!_looksLikeSevenPrefixMisread(compact)) {
@@ -314,12 +363,20 @@ class BhimReceiptRules {
 
     final digits = compact.replaceAll(',', '');
     if (digits.length < 2 || !digits.startsWith('7')) return null;
+
+    // B19: 7159.00 is a real amount — do not strip when decimal grouping present.
+    if (RegExp(r'^7\d{3,}\.\d{2}$').hasMatch(digits)) return null;
+
     if (globalRaw != null && globalRaw < 25000) return null;
 
     final stripped = ReceiptTextUtils.parseAmount(digits.substring(1));
     if (stripped == null || stripped <= 0) return null;
 
     if (_looksLikeSevenPrefixMisread(compact) || globalRaw == null) {
+      return stripped;
+    }
+
+    if (digits.length <= 4) {
       return stripped;
     }
 
