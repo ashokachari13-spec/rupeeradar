@@ -46,6 +46,12 @@ class PhonePeReceiptRules {
     caseSensitive: false,
   );
 
+  /// ₹ misread as 7 glued to comma-group: 73,000 → ₹3,000 (not 7,300 thousands digit).
+  static final _sevenPrefixMisreadShape = RegExp(r'^7\d,\d{3}$');
+
+  /// 7 is the thousands digit (7,300 / 7,30,000) — do not strip leading 7.
+  static final _sevenThousandsGrouping = RegExp(r'^7,\d{3}');
+
   /// R1–R5: Type from anchor lines only — no scoring.
   static TransactionType? strictType(List<OcrLine> lines) {
     final receivedIdx = _lineIndex(lines, _receivedFrom);
@@ -73,34 +79,39 @@ class PhonePeReceiptRules {
         continue;
       }
       if (ReceiptTextUtils.isRejectLine(name)) continue;
-      if (ReceiptTextUtils.amountFromLine(name) != null) continue;
+      if (_lineIsAmountCandidate(name)) continue;
       if (_transferDetails.hasMatch(name)) break;
       if (name.length >= 2 && name.length <= 60) return name;
     }
     return null;
   }
 
-  /// R8–R15: Amount from header zone, then footer zone, then banking-name glue.
+  /// R8–R15: Amount from header + footer zones with multi-hypothesis scoring.
   static double? strictAmount(List<OcrLine> lines, TransactionType type) {
     final headerMarker = _hasLoneRupeeMarkerInHeader(lines);
     final anchorIdx = type == TransactionType.credit
         ? _lineIndex(lines, _receivedFrom)
         : _lineIndex(lines, _paidTo);
     final endIdx = _headerEndIndex(lines);
+    final footerAnchor = type == TransactionType.credit ? _creditedTo : _debitedFrom;
+
+    final zoneLines = <OcrLine>[];
 
     if (anchorIdx >= 0 && endIdx > anchorIdx) {
-      final header = _pickFromZone(
-        lines,
-        startAfter: anchorIdx,
-        endBefore: endIdx,
-        headerMarker: headerMarker,
-      );
-      if (header != null) return header;
+      final start = (anchorIdx + 1).clamp(0, lines.length);
+      final end = endIdx.clamp(0, lines.length);
+      if (start < end) zoneLines.addAll(lines.sublist(start, end));
     }
 
-    final footerAnchor = type == TransactionType.credit ? _creditedTo : _debitedFrom;
-    final footer = _pickFromFooter(lines, footerAnchor, headerMarker: headerMarker);
-    if (footer != null) return footer;
+    final footerIdx = _lineIndex(lines, footerAnchor);
+    if (footerIdx >= 0 && footerIdx + 1 < lines.length) {
+      zoneLines.addAll(lines.sublist(footerIdx + 1));
+    }
+
+    if (zoneLines.isNotEmpty) {
+      final fromZones = _bestAmountFromLines(zoneLines, headerMarker: headerMarker);
+      if (fromZones != null) return fromZones;
+    }
 
     return _amountFromBankingNameGlue(lines);
   }
@@ -140,15 +151,6 @@ class PhonePeReceiptRules {
     return -1;
   }
 
-  /// Header starts after "Transaction Successful" / timestamp block.
-  static int _headerStartIndex(List<OcrLine> lines) {
-    for (var i = 0; i < lines.length; i++) {
-      final t = lines[i].text.trim();
-      if (_receivedFrom.hasMatch(t) || _paidTo.hasMatch(t)) return i;
-    }
-    return 0;
-  }
-
   /// R12: standalone R / Rs line between title and Paid/Received anchor.
   static bool _hasLoneRupeeMarkerInHeader(List<OcrLine> lines) {
     final anchorIdx = [
@@ -163,45 +165,15 @@ class PhonePeReceiptRules {
     return false;
   }
 
-  static double? _pickFromZone(
-    List<OcrLine> lines, {
-    required int startAfter,
-    required int endBefore,
-    required bool headerMarker,
-  }) {
-    if (endBefore <= 0) return null;
-    final start = (startAfter + 1).clamp(0, lines.length);
-    final end = endBefore.clamp(0, lines.length);
-    if (start >= end) return null;
-
-    final zone = lines.sublist(start, end);
-    return _bestAmountFromLines(zone, headerMarker: headerMarker);
-  }
-
-  /// R10–R13: Footer amount after Credited to / Debited from (includes bottom of receipt).
-  static double? _pickFromFooter(
-    List<OcrLine> lines,
-    RegExp anchor, {
-    required bool headerMarker,
-  }) {
-    final anchorIdx = _lineIndex(lines, anchor);
-    if (anchorIdx < 0) return null;
-
-    final footerLines = <OcrLine>[];
-    for (var i = anchorIdx + 1; i < lines.length; i++) {
-      footerLines.add(lines[i]);
-    }
-
-    return _bestAmountFromLines(footerLines, headerMarker: headerMarker);
-  }
-
   static double? _bestAmountFromLines(
     List<OcrLine> lines, {
     required bool headerMarker,
   }) {
-    final seen = <double>{};
-    double? best;
-    var bestHeight = -1.0;
+    if (lines.isEmpty) return null;
+
+    final maxHeight = lines.map((l) => l.height).reduce((a, b) => a > b ? a : b);
+    final amountScores = <double, double>{};
+    final amountLineHits = <double, int>{};
 
     for (final line in lines) {
       final trimmed = line.text.trim();
@@ -209,36 +181,134 @@ class PhonePeReceiptRules {
       if (ReceiptTextUtils.isBareReferenceNumber(trimmed)) continue;
       if (_loneRupeeMarker.hasMatch(trimmed)) continue;
 
-      final amount = _parseAmountLine(trimmed, stripLeadingDigit: headerMarker);
-      if (amount == null || amount <= 0) continue;
-      if (seen.contains(amount)) continue;
-      seen.add(amount);
+      final hypotheses = _hypothesesFromLine(trimmed, headerMarker: headerMarker);
+      if (hypotheses.isEmpty) continue;
 
-      if (line.height > bestHeight) {
-        bestHeight = line.height;
-        best = amount;
+      final heightScore = maxHeight > 0 ? (line.height / maxHeight) * 40 : 0.0;
+      for (final h in hypotheses) {
+        amountScores[h.amount] = (amountScores[h.amount] ?? 0) + h.score + heightScore;
+        amountLineHits[h.amount] = (amountLineHits[h.amount] ?? 0) + 1;
+      }
+    }
+
+    if (amountScores.isEmpty) return null;
+
+    for (final entry in amountLineHits.entries) {
+      if (entry.value >= 2) {
+        amountScores[entry.key] = (amountScores[entry.key] ?? 0) + 35 * (entry.value - 1);
+      }
+    }
+
+    double? best;
+    var bestScore = -1.0;
+    for (final entry in amountScores.entries) {
+      if (entry.value > bestScore) {
+        bestScore = entry.value;
+        best = entry.key;
       }
     }
     return best;
   }
 
-  /// R11–R12: Parse amount; strip misread ₹ prefix (letter or leading 7).
-  static double? _parseAmountLine(String line, {required bool stripLeadingDigit}) {
-    final direct = ReceiptTextUtils.amountFromLine(line) ??
-        ReceiptTextUtils.ocrMisreadAmountFromLine(line);
-    if (direct != null) return direct;
+  static List<_AmountHypothesis> _hypothesesFromLine(
+    String line, {
+    required bool headerMarker,
+  }) {
+    final trimmed = line.trim();
+    final compact = trimmed.replaceAll(RegExp(r'[\s]'), '');
+    final hasCurrency = ReceiptTextUtils.amountWithCurrency.hasMatch(trimmed) ||
+        ReceiptTextUtils.amountBeforeCurrency.hasMatch(trimmed);
 
-    final solo = RegExp(r'^(\d{1,6}(?:\.\d{1,2})?)$').firstMatch(line.trim());
-    if (solo != null) {
-      var digits = solo.group(1)!;
-      if (stripLeadingDigit && digits.length >= 3 && digits.startsWith('7')) {
-        final stripped = digits.substring(1);
-        final strippedValue = ReceiptTextUtils.parseAmount(stripped);
-        if (strippedValue != null) return strippedValue;
+    final globalRaw = ReceiptTextUtils.amountFromLine(trimmed);
+    final zoneRaw = ReceiptTextUtils.amountFromLine(trimmed, allowLargeSolo: true);
+    final letterMisread = ReceiptTextUtils.ocrMisreadAmountFromLine(trimmed);
+    final stripSeven = _tryStripSevenMisread(trimmed, globalRaw, headerMarker: headerMarker);
+
+    final byAmount = <double, _AmountHypothesis>{};
+
+    void add(double? amount, double score) {
+      if (amount == null || amount <= 0) return;
+      final existing = byAmount[amount];
+      if (existing == null || score > existing.score) {
+        byAmount[amount] = _AmountHypothesis(amount, score);
       }
-      return ReceiptTextUtils.parseAmount(digits);
     }
+
+    if (zoneRaw != null) {
+      var score = 10.0;
+      if (hasCurrency) score += 30;
+      if (zoneRaw < 25000) {
+        score += 15;
+      } else if (!_looksLikeSevenPrefixMisread(compact)) {
+        score += 10;
+      }
+      if (globalRaw == null && zoneRaw >= 25000 && !_looksLikeSevenPrefixMisread(compact)) {
+        score -= 10;
+      }
+      add(zoneRaw, score);
+    }
+
+    if (letterMisread != null && letterMisread != zoneRaw) {
+      add(letterMisread, 22);
+    }
+
+    if (stripSeven != null) {
+      var score = 8.0;
+      if (globalRaw == null) score += 28;
+      if (_looksLikeSevenPrefixMisread(compact)) score += 22;
+      if (headerMarker && compact.replaceAll(',', '').length == 3) score += 20;
+      if (zoneRaw != null && stripSeven < zoneRaw / 5) score -= 8;
+      add(stripSeven, score);
+    }
+
+    final solo = RegExp(r'^([\d,]+(?:\.\d{1,2})?)$').firstMatch(trimmed);
+    if (solo != null && zoneRaw == null && letterMisread == null) {
+      add(ReceiptTextUtils.parseAmount(solo.group(1)), 5);
+    }
+
+    return byAmount.values.toList();
+  }
+
+  static bool _looksLikeSevenPrefixMisread(String compact) =>
+      _sevenPrefixMisreadShape.hasMatch(compact) ||
+      RegExp(r'^7\d{4,}$').hasMatch(compact.replaceAll(',', ''));
+
+  static double? _tryStripSevenMisread(
+    String trimmed,
+    double? globalRaw, {
+    required bool headerMarker,
+  }) {
+    final compact = trimmed.replaceAll(RegExp(r'[\s]'), '');
+    if (_sevenThousandsGrouping.hasMatch(compact)) return null;
+
+    final digits = compact.replaceAll(',', '');
+    if (digits.length < 2 || !digits.startsWith('7')) return null;
+    if (globalRaw != null && globalRaw < 25000) return null;
+
+    final stripped = ReceiptTextUtils.parseAmount(digits.substring(1));
+    if (stripped == null || stripped <= 0) return null;
+
+    if (digits.length == 3 && headerMarker) return stripped;
+
+    if (_looksLikeSevenPrefixMisread(compact) || globalRaw == null) {
+      return stripped;
+    }
+
     return null;
+  }
+
+  static bool lineLooksLikeAmount(String line) => _lineIsAmountCandidate(line);
+
+  static bool _lineIsAmountCandidate(String line) {
+    final trimmed = line.trim();
+    if (ReceiptTextUtils.amountFromLine(trimmed, allowLargeSolo: true) != null) {
+      return true;
+    }
+    if (ReceiptTextUtils.ocrMisreadAmountFromLine(trimmed) != null) return true;
+    final compact = trimmed.replaceAll(RegExp(r'[\s]'), '');
+    if (_sevenPrefixMisreadShape.hasMatch(compact)) return true;
+    if (_sevenThousandsGrouping.hasMatch(compact)) return true;
+    return RegExp(r'^[\d,]+(?:\.\d{1,2})?$').hasMatch(trimmed);
   }
 
   /// R15: Banking Name …Murali1 → ₹1 when amount line missing from OCR.
@@ -256,4 +326,11 @@ class PhonePeReceiptRules {
     }
     return null;
   }
+}
+
+class _AmountHypothesis {
+  const _AmountHypothesis(this.amount, this.score);
+
+  final double amount;
+  final double score;
 }

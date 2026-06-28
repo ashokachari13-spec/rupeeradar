@@ -267,6 +267,83 @@ void main() {
       expect(result.transaction!.transactionUid, '782709036351');
     });
 
+    test('PhonePe credit — 73,000 OCR misread (₹→7) resolves to ₹3,000', () {
+      final doc = _doc(
+        'Transaction Successful\n12:09 pm on 21 Jun 2026\nReceived from\n'
+        'Vishnu Babai\n+919790638199\nBanking Name : Vishnuprasanth U\n'
+        'E Transfer Details\nPhonePe Transaction ID T2606211209351737858076\n'
+        'Credited to\nXXXXXX4938\nUTR:939040025683\nPowered by\nUPILYES BANK\n'
+        '73,000\n73,000',
+        [
+          const OcrLine(text: 'Transaction Successful', height: 32, top: 30, lineIndex: 0),
+          const OcrLine(text: '12:09 pm on 21 Jun 2026', height: 34, top: 75, lineIndex: 1),
+          const OcrLine(text: 'Received from', height: 31, top: 186, lineIndex: 2),
+          const OcrLine(text: '73,000', height: 41, top: 273, lineIndex: 14),
+          const OcrLine(text: 'Vishnu Babai', height: 32, top: 275, lineIndex: 3),
+          const OcrLine(text: '+919790638199', height: 28, top: 334, lineIndex: 4),
+          const OcrLine(text: 'Banking Name : Vishnuprasanth U', height: 32, top: 453, lineIndex: 5),
+          const OcrLine(text: 'E Transfer Details', height: 36, top: 574, lineIndex: 6),
+          const OcrLine(text: 'PhonePe Transaction ID', height: 25, top: 662, lineIndex: 7),
+          const OcrLine(text: 'T2606211209351737858076', height: 28, top: 718, lineIndex: 8),
+          const OcrLine(text: 'Credited to', height: 25, top: 799, lineIndex: 9),
+          const OcrLine(text: '73,000', height: 43, top: 864, lineIndex: 15),
+          const OcrLine(text: 'XXXXXX4938', height: 30, top: 869, lineIndex: 10),
+          const OcrLine(text: 'UTR:939040025683', height: 29, top: 949, lineIndex: 11),
+          const OcrLine(text: 'Powered by', height: 33, top: 1103, lineIndex: 12),
+          const OcrLine(text: 'UPILYES BANK', height: 29, top: 1154, lineIndex: 13),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.transaction!.type, TransactionType.credit);
+      expect(result.transaction!.amount, 3000);
+      expect(result.transaction!.merchant, 'Vishnu Babai');
+    });
+
+    test('PhonePe credit — 7,300 payment keeps raw amount (7 is thousands digit)', () {
+      final doc = _doc(
+        'Transaction Successful\n12:09 pm on 21 Jun 2026\nReceived from\n'
+        'Someone\nCredited to\nXXXXXX4938\n7,300\n7,300',
+        [
+          const OcrLine(text: 'Transaction Successful', height: 32, top: 30, lineIndex: 0),
+          const OcrLine(text: '12:09 pm on 21 Jun 2026', height: 34, top: 75, lineIndex: 1),
+          const OcrLine(text: 'Received from', height: 31, top: 186, lineIndex: 2),
+          const OcrLine(text: 'Someone', height: 32, top: 275, lineIndex: 3),
+          const OcrLine(text: 'Credited to', height: 25, top: 799, lineIndex: 4),
+          const OcrLine(text: 'XXXXXX4938', height: 30, top: 869, lineIndex: 5),
+          const OcrLine(text: '7,300', height: 43, top: 900, lineIndex: 6),
+          const OcrLine(text: '7,300', height: 43, top: 950, lineIndex: 7),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.transaction!.amount, 7300);
+    });
+
+    test('PhonePe paid — bare 1,000 in header zone', () {
+      final doc = _doc(
+        'Transaction Successful\nPaid to\n1,000\nDoddepalli Narayana Mama\n'
+        'Debited from\n1,000\nUTR: 123456789012',
+        [
+          const OcrLine(text: 'Transaction Successful', height: 32, top: 30, lineIndex: 0),
+          const OcrLine(text: 'Paid to', height: 31, top: 186, lineIndex: 1),
+          const OcrLine(text: '1,000', height: 41, top: 272, lineIndex: 2),
+          const OcrLine(text: 'Doddepalli Narayana Mama', height: 32, top: 280, lineIndex: 3),
+          const OcrLine(text: 'Debited from', height: 25, top: 799, lineIndex: 4),
+          const OcrLine(text: '1,000', height: 43, top: 864, lineIndex: 5),
+          const OcrLine(text: 'UTR: 123456789012', height: 29, top: 949, lineIndex: 6),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.transaction!.type, TransactionType.debit);
+      expect(result.transaction!.amount, 1000);
+      expect(result.transaction!.merchant, 'Doddepalli Narayana Mama');
+    });
+
     test('PhonePe strict rules — RECEIVED sample missing amount line (Murali1 glue)', () {
       final doc = _doc(
         'Transaction Successful\n10:04 pm on 21 Jun 2026\nReceived from\n'

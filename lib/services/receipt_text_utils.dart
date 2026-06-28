@@ -56,12 +56,26 @@ class ReceiptTextUtils {
     }
     if (_standaloneRsLine.hasMatch(t)) return t;
 
+    // 7,300 / 7,30,000 — 7 is thousands digit, not misread ₹.
+    if (RegExp(r'^7,\d{3}').hasMatch(t)) return t;
+
     // Letter/symbol misread for ₹ glued to amount: F90 → ₹90, T4 → ₹4.
     final digits = _digitsAfterMisreadRupeePrefix(t);
     if (digits != null) return '₹ $digits';
 
-    // GPay: "72" or "7 2" misread for ₹2 (7 is digit-shaped, not a letter)
-    final sevenPrefix = RegExp(r'^7[\s,.]?(\d{1,3}(?:\.\d{1,2})?)$');
+    // GPay/PhonePe: 7 misread for ₹ only on short lines (72 → ₹2), not 7300/73000.
+    final compact = t.replaceAll(',', '');
+    if (compact.length <= 3 && compact.startsWith('7')) {
+      final sevenShort = RegExp(r'^7(\d{1,2}(?:\.\d{1,2})?)$');
+      final shortMatch = sevenShort.firstMatch(compact);
+      if (shortMatch != null) {
+        final value = double.tryParse(shortMatch.group(1)!);
+        if (value != null && value <= 999) {
+          return '₹ ${shortMatch.group(1)}';
+        }
+      }
+    }
+    final sevenPrefix = RegExp(r'^7[\s.](\d{1,3}(?:\.\d{1,2})?)$');
     final sevenMatch = sevenPrefix.firstMatch(t);
     if (sevenMatch != null) {
       final value = double.tryParse(sevenMatch.group(1)!.replaceAll(',', ''));
@@ -182,7 +196,7 @@ class ReceiptTextUtils {
     return value;
   }
 
-  static double? amountFromLine(String line) {
+  static double? amountFromLine(String line, {bool allowLargeSolo = false}) {
     final trimmed = line.trim();
     if (isBareReferenceNumber(trimmed)) return null;
     if (looksLikeTimeLine(trimmed)) return null;
@@ -198,7 +212,10 @@ class ReceiptTextUtils {
     final solo = soloAmountLine.firstMatch(trimmed);
     if (solo != null) {
       final value = parseAmount(solo.group(1));
-      if (value != null && value >= 25000 && !amountWithCurrency.hasMatch(trimmed)) {
+      if (value != null &&
+          value >= 25000 &&
+          !allowLargeSolo &&
+          !amountWithCurrency.hasMatch(trimmed)) {
         return null;
       }
       return value;

@@ -390,14 +390,19 @@ class ReceiptTemplateParser {
       (l) => RegExp(r'^received\s+from\b', caseSensitive: false).hasMatch(l.text.trim()),
     );
     String? displayName;
-    if (receivedFromIndex >= 0 && receivedFromIndex + 1 < lines.length) {
-      final name = lines[receivedFromIndex + 1].text.trim();
-      if (name.length >= 2 &&
-          ReceiptTextUtils.amountFromLine(name) == null &&
-          !name.contains('@') &&
-          !RegExp(r'^\+?\d{10,}$').hasMatch(name.replaceAll(RegExp(r'[\s-]'), '')) &&
-          !ReceiptTextUtils.isRejectLine(name)) {
-        displayName = name;
+    if (receivedFromIndex >= 0) {
+      for (var i = receivedFromIndex + 1;
+          i < lines.length && i <= receivedFromIndex + 3;
+          i++) {
+        final name = lines[i].text.trim();
+        if (name.length >= 2 &&
+            !PhonePeReceiptRules.lineLooksLikeAmount(name) &&
+            !name.contains('@') &&
+            !RegExp(r'^\+?\d{10,}$').hasMatch(name.replaceAll(RegExp(r'[\s-]'), '')) &&
+            !ReceiptTextUtils.isRejectLine(name)) {
+          displayName = name;
+          break;
+        }
       }
     }
 
