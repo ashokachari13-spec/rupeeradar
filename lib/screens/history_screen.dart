@@ -48,6 +48,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           typeFilter: filters.typeFilter,
           sourceFilter: filters.sourceFilter,
           categoryFilter: filters.categoryFilter,
+          reference: filters.periodReference,
         );
 
         final sorted = List<Transaction>.from(transactions)

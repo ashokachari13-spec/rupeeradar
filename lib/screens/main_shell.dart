@@ -136,7 +136,11 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         await CategoryThresholdService.instance.checkThresholds();
         if (mounted) {
           setState(() => _homeAnimationKey++);
-          _showSnack('Transaction added from receipt');
+          final filters = FilterPreferencesService.instance;
+          final msg = filters.hasCustomPeriodReference
+              ? 'Transaction saved — showing ${savedTxn.timestamp.year}'
+              : 'Transaction added from receipt';
+          _showSnack(msg);
         }
       }
       return;

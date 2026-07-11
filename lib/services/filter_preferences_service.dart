@@ -12,6 +12,7 @@ class FilterPreferencesService extends ChangeNotifier {
   static final FilterPreferencesService instance = FilterPreferencesService._();
 
   static const _periodKey = 'filter_period';
+  static const _selectedYearKey = 'filter_selected_year';
   static const _typeKey = 'filter_type';
   static const _sourceKey = 'filter_source';
   static const _categoryKey = 'filter_category';
@@ -22,8 +23,15 @@ class FilterPreferencesService extends ChangeNotifier {
   PaymentSource? _sourceFilter;
   ExpenseCategory? _categoryFilter;
   ChartGranularity _chartGranularity = ChartGranularity.month;
+  DateTime? _periodReference;
 
   PeriodFilter get periodFilter => _periodFilter;
+  /// Calendar year used when [periodFilter] is [PeriodFilter.year].
+  int get selectedYear => periodReference.year;
+  /// When set, period chips (Month/Year etc.) are anchored on this date instead of today.
+  DateTime get periodReference => _periodReference ?? DateTime.now();
+  bool get hasCustomPeriodReference =>
+      _periodReference != null && _periodReference!.year != DateTime.now().year;
   TransactionTypeFilter get typeFilter => _typeFilter;
   PaymentSource? get sourceFilter => _sourceFilter;
   ExpenseCategory? get categoryFilter => _categoryFilter;
@@ -34,6 +42,10 @@ class FilterPreferencesService extends ChangeNotifier {
     final period = prefs.getString(_periodKey);
     if (period != null) {
       _periodFilter = PeriodFilter.values.byName(period);
+    }
+    final savedYear = prefs.getInt(_selectedYearKey);
+    if (_periodFilter == PeriodFilter.year) {
+      _periodReference = DateTime(savedYear ?? DateTime.now().year, 7, 1);
     }
     final type = prefs.getString(_typeKey);
     if (type != null) {
@@ -55,6 +67,21 @@ class FilterPreferencesService extends ChangeNotifier {
   }
 
   Future<void> setPeriodFilter(PeriodFilter value) async {
+    if (value != PeriodFilter.year) {
+      _periodReference = null;
+    }
+    await _persistPeriodFilter(value);
+  }
+
+  /// Filters home/history/statistics to a specific calendar year.
+  Future<void> setYearFilter(int year) async {
+    _periodReference = DateTime(year, 7, 1);
+    await _persistPeriodFilter(PeriodFilter.year);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_selectedYearKey, year);
+  }
+
+  Future<void> _persistPeriodFilter(PeriodFilter value) async {
     _periodFilter = value;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_periodKey, value.name);
@@ -92,7 +119,11 @@ class FilterPreferencesService extends ChangeNotifier {
   /// Expands the active period filter when [transaction] falls outside it
   /// (e.g. receipt saved while "Today" is selected but dated this month).
   Future<void> ensureTransactionVisible(Transaction transaction) async {
-    if (PeriodFilterHelper.isWithinPeriod(transaction.timestamp, _periodFilter)) {
+    if (PeriodFilterHelper.isWithinPeriod(
+      transaction.timestamp,
+      _periodFilter,
+      periodReference,
+    )) {
       return;
     }
 
@@ -102,9 +133,13 @@ class FilterPreferencesService extends ChangeNotifier {
       PeriodFilter.year,
     ]) {
       if (PeriodFilterHelper.isWithinPeriod(transaction.timestamp, period)) {
-        await setPeriodFilter(period);
+        _periodReference = null;
+        await _persistPeriodFilter(period);
         return;
       }
     }
+
+    // Receipt from another calendar year (e.g. Oct 2025 while viewing Jun 2026).
+    await setYearFilter(transaction.timestamp.year);
   }
 }

@@ -393,13 +393,15 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
       builder: (context, _) {
         final s = S.current;
         final period = filters.periodFilter;
+        final reference = filters.periodReference;
         final chartPoints = repository.chartData(
           granularity: PeriodFilterHelper.granularityForPeriod(period),
           period: period,
+          reference: reference,
         );
         final weekCompare = repository.comparisonForPeriod(PeriodFilter.week);
         final monthCompare = repository.comparisonForPeriod(PeriodFilter.month);
-        final recurring = repository.recurringPatterns(period: period);
+        final recurring = repository.recurringPatterns(period: period, reference: reference);
 
         final maxDebit = chartPoints.map((e) => e.debitTotal).fold(0.0, (a, b) => a > b ? a : b);
         final maxCredit = chartPoints.map((e) => e.creditTotal).fold(0.0, (a, b) => a > b ? a : b);

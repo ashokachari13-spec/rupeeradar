@@ -174,9 +174,10 @@ class HomeScreen extends StatelessWidget {
       animation: Listenable.merge([filters, repository]),
       builder: (context, _) {
         final period = filters.periodFilter;
-        final categories = repository.categoryBreakdown(period: period);
-        final topCategory = repository.topSpendingCategory(period: period);
-        final sourceBreakdown = repository.sourceBreakdown(period: period);
+        final reference = filters.periodReference;
+        final categories = repository.categoryBreakdown(period: period, reference: reference);
+        final topCategory = repository.topSpendingCategory(period: period, reference: reference);
+        final sourceBreakdown = repository.sourceBreakdown(period: period, reference: reference);
 
         return RefreshIndicator(
           onRefresh: onRefresh,
@@ -188,9 +189,9 @@ class HomeScreen extends StatelessWidget {
               const PeriodFilterChips(),
               SummaryCards(
                 key: ValueKey('summary-$animationKey'),
-                spent: currencyFormat.format(repository.totalDebit(period: period)),
-                received: currencyFormat.format(repository.totalCredit(period: period)),
-                count: '${repository.transactionCount(period: period)}',
+                spent: currencyFormat.format(repository.totalDebit(period: period, reference: reference)),
+                received: currencyFormat.format(repository.totalCredit(period: period, reference: reference)),
+                count: '${repository.transactionCount(period: period, reference: reference)}',
                 selectedFilter: filters.typeFilter,
                 onFilterChanged: filters.setTypeFilter,
                 debitColor: _debitColor,

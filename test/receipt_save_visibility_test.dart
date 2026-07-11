@@ -35,11 +35,49 @@ void main() {
       expect(FilterPreferencesService.instance.periodFilter, PeriodFilter.month);
     });
 
-    test('sanitize keeps in-range receipt timestamps', () {
-      final now = DateTime(2026, 6, 28, 12, 0);
-      final parsed = DateTime(2026, 6, 21, 18, 13);
-      expect(parsed.isBefore(now.add(const Duration(days: 1))), isTrue);
-      expect(parsed.isAfter(now.subtract(const Duration(days: 730))), isTrue);
+    test('ensureTransactionVisible anchors year filter for past-year receipt', () async {
+      await FilterPreferencesService.instance.setPeriodFilter(PeriodFilter.month);
+
+      final txn = Transaction(
+        id: '1',
+        amount: 2413.95,
+        type: TransactionType.debit,
+        rawText: 'Paytm receipt',
+        captureChannel: CaptureChannel.receipt,
+        paymentSource: PaymentSource.paytm,
+        category: ExpenseCategory.other,
+        timestamp: DateTime(2025, 10, 14, 14, 6),
+      );
+
+      await FilterPreferencesService.instance.ensureTransactionVisible(txn);
+
+      expect(FilterPreferencesService.instance.periodFilter, PeriodFilter.year);
+      expect(FilterPreferencesService.instance.periodReference.year, 2025);
+    });
+
+    test('setYearFilter selects calendar year for filtering', () async {
+      await FilterPreferencesService.instance.setYearFilter(2025);
+      expect(FilterPreferencesService.instance.periodFilter, PeriodFilter.year);
+      expect(FilterPreferencesService.instance.selectedYear, 2025);
+    });
+
+    test('manual period chip clears custom year reference', () async {
+      await FilterPreferencesService.instance.setPeriodFilter(PeriodFilter.month);
+      final txn = Transaction(
+        id: '1',
+        amount: 100,
+        type: TransactionType.debit,
+        rawText: 'old',
+        captureChannel: CaptureChannel.receipt,
+        paymentSource: PaymentSource.paytm,
+        category: ExpenseCategory.other,
+        timestamp: DateTime(2025, 10, 14),
+      );
+      await FilterPreferencesService.instance.ensureTransactionVisible(txn);
+      expect(FilterPreferencesService.instance.hasCustomPeriodReference, isTrue);
+
+      await FilterPreferencesService.instance.setPeriodFilter(PeriodFilter.month);
+      expect(FilterPreferencesService.instance.hasCustomPeriodReference, isFalse);
     });
   });
 }

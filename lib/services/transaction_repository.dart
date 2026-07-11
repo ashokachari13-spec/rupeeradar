@@ -35,6 +35,17 @@ class TransactionRepository extends ChangeNotifier {
   List<Transaction> get transactions =>
       List.unmodifiable(_transactions..sort((a, b) => b.timestamp.compareTo(a.timestamp)));
 
+  /// Calendar years that have at least one transaction, newest first.
+  List<int> distinctTransactionYears() {
+    if (_transactions.isEmpty) return [DateTime.now().year];
+    final years = _transactions.map((t) => t.timestamp.year).toSet().toList()
+      ..sort((a, b) => b.compareTo(a));
+    return years;
+  }
+
+  int transactionCountForYear(int year) =>
+      _transactions.where((t) => t.timestamp.year == year).length;
+
   @override
   void addListener(void Function() listener) => _listeners.add(listener);
 
@@ -221,8 +232,8 @@ class TransactionRepository extends ChangeNotifier {
     }
   }
 
-  List<RecurringPattern> recurringPatterns({PeriodFilter? period}) {
-    final txs = filtered(period: period ?? PeriodFilter.year);
+  List<RecurringPattern> recurringPatterns({PeriodFilter? period, DateTime? reference}) {
+    final txs = filtered(period: period ?? PeriodFilter.year, reference: reference);
     return RecurringDetector.detect(txs);
   }
 
