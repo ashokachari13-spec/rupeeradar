@@ -7,10 +7,12 @@ import android.graphics.BitmapFactory
 import android.Manifest
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.Log
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -25,6 +27,13 @@ class MainActivity : FlutterActivity() {
     private var usageChannel: MethodChannel? = null
     private var lastShareKey: String? = null
     private var lastShareAtMs: Long = 0L
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Android 12+ system splash — dismiss as soon as Flutter draws (no second Flutter splash).
+        val splashScreen = installSplashScreen()
+        splashScreen.setKeepOnScreenCondition { false }
+        super.onCreate(savedInstanceState)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

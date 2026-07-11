@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 
 import '../services/app_install_service.dart';
 import '../services/app_lock_service.dart';
+import '../services/backup_service.dart';
+import '../services/google_drive_backup_service.dart';
 import '../services/locale_service.dart';
 import '../services/payment_app_monitor_service.dart';
 import '../services/profile_service.dart';
@@ -37,6 +39,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _biometricAvailable = false;
   bool _usageAccessEnabled = false;
   bool _editing = false;
+  bool _backupBusy = false;
 
   @override
   void initState() {
@@ -313,6 +316,83 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _backupToDrive() async {
+    if (_backupBusy) return;
+    setState(() => _backupBusy = true);
+    final result = await GoogleDriveBackupService.instance.backupNow();
+    await BackupService.instance.loadMeta();
+    if (!mounted) return;
+    setState(() => _backupBusy = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        duration: Duration(seconds: result.isSuccess ? 3 : 4),
+      ),
+    );
+  }
+
+  Future<void> _restoreFromDrive() async {
+    if (_backupBusy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Restore from Google Drive?'),
+        content: const Text(
+          'This replaces transactions, profile, budgets, and preferences on this device '
+          'with the backup saved in your Google Drive.\n\n'
+          'App lock PIN is not restored. Your data stays in your Drive only.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Restore'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() => _backupBusy = true);
+    final result = await GoogleDriveBackupService.instance.restoreNow();
+    await BackupService.instance.loadMeta();
+    if (!mounted) return;
+    setState(() => _backupBusy = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        duration: Duration(seconds: result.isSuccess ? 3 : 4),
+      ),
+    );
+  }
+
+  Future<void> _disconnectDrive() async {
+    await GoogleDriveBackupService.instance.signOut();
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Disconnected from Google Drive')),
+    );
+  }
+
+  String _backupStatusSubtitle() {
+    final meta = BackupService.instance;
+    final account =
+        GoogleDriveBackupService.instance.currentAccount?.email ?? meta.lastBackupAccount;
+    final last = meta.lastBackupAt;
+    if (last == null) {
+      return account == null
+          ? 'Save a copy to your Drive (data stays yours)'
+          : 'Connected as $account — not backed up yet';
+    }
+    final when = DateFormat('dd MMM yyyy, hh:mm a').format(last);
+    if (account == null || account.isEmpty) return 'Last backup: $when';
+    return 'Last backup: $when\n$account';
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.s;
@@ -461,6 +541,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
           title: s.language,
           subtitle: _localeService.language.label,
           onTap: _pickLanguage,
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                leading: Icon(Icons.cloud_outlined, color: RupeeRadarLogo.brandBlue),
+                title: const Text('Google Drive backup'),
+                subtitle: Text(_backupStatusSubtitle()),
+                isThreeLine: BackupService.instance.lastBackupAt != null,
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: _backupBusy
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.cloud_upload_outlined),
+                title: const Text('Backup now'),
+                subtitle: const Text('Sign in with Google and save to your Drive'),
+                enabled: !_backupBusy,
+                onTap: _backupToDrive,
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.cloud_download_outlined),
+                title: const Text('Restore from Drive'),
+                subtitle: const Text('Sign in and replace data from your backup'),
+                enabled: !_backupBusy,
+                onTap: _restoreFromDrive,
+              ),
+              if (GoogleDriveBackupService.instance.isSignedIn) ...[
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.logout),
+                  title: const Text('Disconnect Google'),
+                  enabled: !_backupBusy,
+                  onTap: _disconnectDrive,
+                ),
+              ],
+            ],
+          ),
         ),
         const SizedBox(height: 8),
         Card(

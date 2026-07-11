@@ -83,4 +83,20 @@ class ProfileService extends ChangeNotifier {
     await prefs.setBool(_setupCompleteKey, true);
     notifyListeners();
   }
+
+  /// Restores profile fields from a backup without changing other app logic.
+  Future<void> restoreFromBackup({
+    required String name,
+    required String email,
+    DateTime? dateOfBirth,
+    bool setupComplete = true,
+  }) async {
+    await saveProfile(name: name, email: email, dateOfBirth: dateOfBirth);
+    if (!setupComplete) {
+      _setupComplete = false;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_setupCompleteKey, false);
+      notifyListeners();
+    }
+  }
 }

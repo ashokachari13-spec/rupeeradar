@@ -40,6 +40,10 @@ dependencies:
   shared_preferences: ^2.5.3
   local_auth: ^2.3.0
   google_mlkit_text_recognition: ^0.14.0
+  google_sign_in: ^6.2.2
+  googleapis: ^14.0.0
+  extension_google_sign_in_as_googleapis_auth: ^2.0.12
+  http: ^1.4.0
 
 dev_dependencies:
   flutter_test:
@@ -53,7 +57,7 @@ flutter_launcher_icons:
   android: true
   ios: false
   image_path: assets/images/rupeeradar_logo.png
-  adaptive_icon_background: "#0066FF"
+  adaptive_icon_background: "#050A14"
   adaptive_icon_foreground: assets/images/rupeeradar_logo.png
 
   # The "flutter_lints" package below contains a set of recommended lints to

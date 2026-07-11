@@ -12,11 +12,13 @@ class RupeeRadarLogo extends StatelessWidget {
   final double size;
   final bool showLabel;
   final bool light;
-  /// Tighter squircle clip for app bar — hides white PNG padding on blue header.
+  /// Tighter squircle clip for app bar — matches launcher icon frame.
   final bool compact;
 
-  /// LinkedIn-style brand blue; matches launcher icon exactly (#0066FF).
-  static const brandBlue = Color(0xFF0066FF);
+  /// LinkedIn brand blue (app icon / in-app header & accents).
+  static const brandBlue = Color(0xFF0A66C2);
+  /// Deep navy from the RupeeRadar launcher artwork.
+  static const brandNavy = Color(0xFF050A14);
   static const accentOrange = Color(0xFFFF9800);
   static const logoAsset = 'assets/images/rupeeradar_logo.png';
 
@@ -62,8 +64,9 @@ class _LogoImage extends StatelessWidget {
           width: size,
           height: size,
           decoration: BoxDecoration(
-            color: RupeeRadarLogo.brandBlue,
+            color: RupeeRadarLogo.brandNavy,
             borderRadius: radius,
+            border: Border.all(color: RupeeRadarLogo.brandBlue, width: size * 0.04),
           ),
           alignment: Alignment.center,
           child: Text(
@@ -83,7 +86,7 @@ class _LogoImage extends StatelessWidget {
     return ClipRRect(
       borderRadius: radius,
       child: ColoredBox(
-        color: RupeeRadarLogo.brandBlue,
+        color: RupeeRadarLogo.brandNavy,
         child: image,
       ),
     );

@@ -6,7 +6,6 @@ import 'l10n/app_strings_scope.dart';
 import 'models/app_language.dart';
 import 'screens/app_lock_screen.dart';
 import 'screens/main_shell.dart';
-import 'screens/splash_screen.dart';
 import 'services/app_install_service.dart';
 import 'services/app_lock_service.dart';
 import 'services/category_threshold_service.dart';
@@ -39,7 +38,6 @@ class _RupeeRadarAppState extends State<RupeeRadarApp> with WidgetsBindingObserv
   final _themeService = ThemeService.instance;
   final _localeService = LocaleService.instance;
   final _lockService = AppLockService.instance;
-  bool _showSplash = true;
 
   @override
   void initState() {
@@ -76,14 +74,11 @@ class _RupeeRadarAppState extends State<RupeeRadarApp> with WidgetsBindingObserv
 
   @override
   Widget build(BuildContext context) {
-    Widget home;
-    if (_showSplash) {
-      home = SplashScreen(onFinished: () => setState(() => _showSplash = false));
-    } else if (_lockService.enabled && !_lockService.unlocked) {
-      home = AppLockScreen(onUnlocked: _onUnlocked);
-    } else {
-      home = const MainShell();
-    }
+    // No Flutter splash — Android 12+ already shows one system splash.
+    // Going straight to home avoids the "two screens" feel and opens faster.
+    final content = (_lockService.enabled && !_lockService.unlocked)
+        ? AppLockScreen(onUnlocked: _onUnlocked)
+        : const MainShell();
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -120,7 +115,55 @@ class _RupeeRadarAppState extends State<RupeeRadarApp> with WidgetsBindingObserv
       ),
       home: AppStringsScope(
         strings: S(_localeService.language),
-        child: home,
+        child: _OpenFadeIn(child: content),
+      ),
+    );
+  }
+}
+
+/// Short fade-in when Flutter first paints (motion without a second splash screen).
+class _OpenFadeIn extends StatefulWidget {
+  const _OpenFadeIn({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_OpenFadeIn> createState() => _OpenFadeInState();
+}
+
+class _OpenFadeInState extends State<_OpenFadeIn>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _fade;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+    );
+    _fade = CurvedAnimation(parent: _controller, curve: Curves.easeOut);
+    _scale = Tween<double>(begin: 0.985, end: 1).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    );
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _fade,
+      child: ScaleTransition(
+        scale: _scale,
+        child: widget.child,
       ),
     );
   }

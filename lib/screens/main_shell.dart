@@ -5,6 +5,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../services/app_install_service.dart';
 import '../models/transaction.dart';
+import '../services/backup_service.dart';
 import '../services/category_threshold_service.dart';
 import '../widgets/receipt_review_sheet.dart';
 import '../services/filter_preferences_service.dart';
@@ -88,6 +89,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     await FilterPreferencesService.instance.load();
     await CategoryThresholdService.instance.load();
     await ProfileService.instance.load();
+    await BackupService.instance.loadMeta();
     await _repository.load();
     _notificationAccessEnabled =
         await _notificationService.isNotificationAccessEnabled();
