@@ -9,7 +9,6 @@ class SummaryCards extends StatelessWidget {
     super.key,
     required this.spent,
     required this.received,
-    required this.count,
     required this.selectedFilter,
     required this.onFilterChanged,
     this.debitColor = const Color(0xFFFF9800),
@@ -18,7 +17,6 @@ class SummaryCards extends StatelessWidget {
 
   final String spent;
   final String received;
-  final String count;
   final TransactionTypeFilter selectedFilter;
   final ValueChanged<TransactionTypeFilter> onFilterChanged;
   final Color debitColor;
@@ -29,13 +27,10 @@ class SummaryCards extends StatelessWidget {
     final s = S.current;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+      child: Row(
+        children: [
           Expanded(
-            flex: 5,
-            child: _SummaryCard(
+            child: _SummaryTile(
               label: s.spent,
               amount: spent,
               color: debitColor,
@@ -51,8 +46,7 @@ class SummaryCards extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            flex: 5,
-            child: _SummaryCard(
+            child: _SummaryTile(
               label: s.received,
               amount: received,
               color: creditColor,
@@ -66,38 +60,22 @@ class SummaryCards extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 3,
-            child: _SummaryCard(
-              label: s.count,
-              amount: count,
-              color: Colors.blue,
-              icon: Icons.receipt_long,
-              isCount: true,
-              compact: true,
-              selected: selectedFilter == TransactionTypeFilter.all,
-              onTap: () => onFilterChanged(TransactionTypeFilter.all),
-            ),
-          ),
         ],
-        ),
       ),
     );
   }
 }
 
-class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({
+/// Matches Borrow/Lend tile layout; keeps Spent/Received brand colors.
+class _SummaryTile extends StatelessWidget {
+  const _SummaryTile({
     required this.label,
     required this.amount,
     required this.color,
     required this.icon,
     required this.onTap,
-    this.isCount = false,
-    this.compact = false,
-    this.selected = false,
-    this.animateUp,
+    required this.selected,
+    required this.animateUp,
   });
 
   final String label;
@@ -105,61 +83,56 @@ class _SummaryCard extends StatelessWidget {
   final Color color;
   final IconData icon;
   final VoidCallback onTap;
-  final bool isCount;
-  final bool compact;
   final bool selected;
-  final bool? animateUp;
+  final bool animateUp;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? color.withValues(alpha: 0.18) : color.withValues(alpha: 0.08),
+      color: selected ? color.withValues(alpha: 0.16) : color.withValues(alpha: 0.08),
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 8 : 12,
-            vertical: compact ? 10 : 12,
-          ),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: selected ? Border.all(color: color, width: 1.5) : null,
+            border: Border.all(
+              color: selected ? color : color.withValues(alpha: 0.25),
+              width: selected ? 1.5 : 1,
+            ),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
+              Row(
+                children: [
+                  _AnimatedArrowIcon(icon: icon, color: color, animateUp: animateUp),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
                       label,
-                      style: TextStyle(fontSize: compact ? 11 : 12, color: color),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      amount,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: compact ? 16 : 14,
+                        fontWeight: FontWeight.w600,
                         color: color,
+                        fontSize: 13,
                       ),
                     ),
-                  ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                amount,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  color: color,
                 ),
               ),
-              if (!isCount && animateUp != null)
-                _AnimatedArrowIcon(
-                  icon: icon,
-                  color: color,
-                  animateUp: animateUp!,
-                )
-              else
-                Icon(icon, color: color, size: compact ? 18 : 20),
             ],
           ),
         ),
@@ -196,7 +169,7 @@ class _AnimatedArrowIconState extends State<_AnimatedArrowIcon>
       duration: ChartAnimations.arrowDuration,
     );
 
-    final begin = widget.animateUp ? 10.0 : -10.0;
+    final begin = widget.animateUp ? 8.0 : -8.0;
     _offset = Tween<double>(begin: begin, end: 0).animate(
       CurvedAnimation(parent: _controller, curve: ChartAnimations.curve),
     );
@@ -207,7 +180,7 @@ class _AnimatedArrowIconState extends State<_AnimatedArrowIcon>
   void didUpdateWidget(_AnimatedArrowIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.animateUp != widget.animateUp) {
-      final begin = widget.animateUp ? 10.0 : -10.0;
+      final begin = widget.animateUp ? 8.0 : -8.0;
       _offset = Tween<double>(begin: begin, end: 0).animate(
         CurvedAnimation(parent: _controller, curve: ChartAnimations.curve),
       );
@@ -231,7 +204,7 @@ class _AnimatedArrowIconState extends State<_AnimatedArrowIcon>
           child: child,
         );
       },
-      child: Icon(widget.icon, color: widget.color, size: 24),
+      child: Icon(widget.icon, color: widget.color, size: 18),
     );
   }
 }

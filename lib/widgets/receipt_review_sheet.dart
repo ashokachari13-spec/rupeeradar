@@ -7,7 +7,6 @@ import '../models/transaction.dart';
 import '../services/receipt_app_kind.dart';
 import '../services/receipt_parse_result.dart';
 import '../services/receipt_uid_extractor.dart';
-import '../services/transaction_parser.dart';
 import '../services/transaction_repository.dart';
 import 'rupeeradar_logo.dart';
 
@@ -106,11 +105,9 @@ class _ReceiptReviewSheetState extends State<ReceiptReviewSheet> {
     final txnAt = _sanitizeReceiptTimestamp(
       DateTime(_date.year, _date.month, _date.day, _date.hour, _date.minute),
     );
-    final category = TransactionParser.detectCategory(
-      _result.rawOcrText,
-      merchant: merchant.isEmpty ? null : merchant,
-      type: _type,
-    );
+    // Keep the category the user chose in the review sheet (e.g. Borrow / Lend).
+    // Re-detecting from OCR would overwrite that — UPI receipts rarely contain those words.
+    final category = _category;
     final uid = draft?.transactionUid;
     final fingerprint = ReceiptUidExtractor.buildFingerprint(
       amount: amount,

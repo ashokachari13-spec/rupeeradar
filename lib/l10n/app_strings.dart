@@ -286,8 +286,19 @@ class S {
         ExpenseCategory.health => _t(lang, 'Health', 'ఆరోగ్యం', 'ಆರೋಗ್ಯ', 'ஆரோக்கியம்', 'ആരോഗ്യം', 'स्वास्थ्य', 'आरोग्य'),
         ExpenseCategory.transfer => _t(lang, 'Transfer', 'బదిలీ', 'ವರ್ಗಾವಣೆ', 'பரிமாற்றம்', 'ട്രാൻസ്ഫർ', 'ट्रांसफर', 'हस्तांतरण'),
         ExpenseCategory.salary => _t(lang, 'Salary', 'జీతం', 'ಸಂಬಳ', 'சம்பளம்', 'ശമ്പളം', 'वेतन', 'पगार'),
+        ExpenseCategory.borrow => _t(lang, 'Borrow', 'అప్పు తీసుకోవడం', 'ಸಾಲ ಪಡೆಯುವುದು', 'கடன் வாங்குதல்', 'കടം വാങ്ങൽ', 'उधार लेना', 'उसने घेणे'),
+        ExpenseCategory.lend => _t(lang, 'Lend', 'అప్పు ఇవ్వడం', 'ಸಾಲ ನೀಡುವುದು', 'கடன் கொடுத்தல்', 'കടം കൊടുക്കൽ', 'उधार देना', 'उसने देणे'),
         ExpenseCategory.other => _t(lang, 'Other', 'ఇతర', 'ಇತರ', 'மற்ற', 'മറ്റ്', 'अन्य', 'इतर'),
       };
+
+  String get borrowAndLend =>
+      _t(lang, 'Borrow & Lend', 'అప్పు & ఇచ్చినవి', 'ಸಾಲ ಪಡೆ/ನೀಡ', 'கடன் வாங்கு/கொடு', 'കടം വാങ്ങുക/കൊടുക്കുക', 'उधार लें व दें', 'उसने घ्या व द्या');
+  String get borrowed =>
+      _t(lang, 'Borrowed', 'తీసుకున్న అప్పు', 'ಪಡೆದ ಸಾಲ', 'வாங்கிய கடன்', 'വാങ്ങിയ കടം', 'उधार लिया', 'घेतलेले उधार');
+  String get lent =>
+      _t(lang, 'Lent', 'ఇచ్చిన అప్పు', 'ನೀಡಿದ ಸಾಲ', 'கொடுத்த கடன்', 'കൊടുത്ത കടം', 'उधार दिया', 'दिलेले उधार');
+  String get borrowLendNet =>
+      _t(lang, 'Net', 'నికరం', 'ನಿವ್ವಳ', 'நிகரம்', 'നെറ്റ്', 'शुद्ध', 'निव्वळ');
 
   // Payment sources
   String paymentSourceLabel(PaymentSource s) => switch (s) {

@@ -75,7 +75,10 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                   spacing: 6,
                   runSpacing: 6,
                   children: ExpenseCategory.values
-                      .where((c) => c != ExpenseCategory.salary && c != ExpenseCategory.other)
+                      .where((c) =>
+                          c != ExpenseCategory.salary &&
+                          c != ExpenseCategory.other &&
+                          !c.isBorrowOrLend)
                       .map((cat) {
                     final selected = linkedCategory == cat;
                     return FilterChip(
@@ -164,7 +167,10 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                     spacing: 6,
                     runSpacing: 6,
                     children: ExpenseCategory.values
-                        .where((c) => c != ExpenseCategory.salary && c != ExpenseCategory.other)
+                        .where((c) =>
+                            c != ExpenseCategory.salary &&
+                            c != ExpenseCategory.other &&
+                            !c.isBorrowOrLend)
                         .map((cat) {
                       final selected = linkedCategory == cat;
                       return FilterChip(

@@ -12,6 +12,7 @@ import '../services/filter_preferences_service.dart';
 import '../services/notification_service.dart';
 import '../services/profile_service.dart';
 import '../services/receipt_ingest_guard.dart';
+import '../services/reminder_notification_service.dart';
 import '../services/share_intent_service.dart';
 import '../services/sms_service.dart';
 import '../services/locale_service.dart';
@@ -91,6 +92,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     await ProfileService.instance.load();
     await BackupService.instance.loadMeta();
     await _repository.load();
+    unawaited(_rescheduleReminders());
     _notificationAccessEnabled =
         await _notificationService.isNotificationAccessEnabled();
     _notificationService.onNotificationProcessed.listen(_onIncomingNotification);
@@ -102,6 +104,14 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     _shareSub = _shareService.onShareReceived.listen(_onShareReceived);
     await _loadSms();
     if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _rescheduleReminders() async {
+    for (final txn in _repository.transactions) {
+      if (txn.reminderAt != null && txn.reminderAt!.isAfter(DateTime.now())) {
+        await ReminderNotificationService.instance.scheduleForTransaction(txn);
+      }
+    }
   }
 
   Future<void> _onIncomingSms(Transaction transaction) async {
@@ -298,28 +308,28 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         },
         destinations: [
           NavigationDestination(
-            icon: const Icon(Icons.home_outlined, size: 22),
-            selectedIcon: const Icon(Icons.home, size: 22),
+            icon: Icon(Icons.home_outlined, size: 22, color: _navHome.withValues(alpha: 0.75)),
+            selectedIcon: const Icon(Icons.home_rounded, size: 24, color: _navHome),
             label: s.navHome,
           ),
           NavigationDestination(
-            icon: const Icon(Icons.add_circle_outline, size: 22),
-            selectedIcon: const Icon(Icons.add_circle, size: 22),
+            icon: Icon(Icons.add_circle_outline, size: 22, color: _navAdd.withValues(alpha: 0.75)),
+            selectedIcon: const Icon(Icons.add_circle_rounded, size: 24, color: _navAdd),
             label: s.navAdd,
           ),
           NavigationDestination(
-            icon: const Icon(Icons.history, size: 22),
-            selectedIcon: const Icon(Icons.history, size: 22),
+            icon: Icon(Icons.history, size: 22, color: _navHistory.withValues(alpha: 0.75)),
+            selectedIcon: const Icon(Icons.history_rounded, size: 24, color: _navHistory),
             label: s.navHistory,
           ),
           NavigationDestination(
-            icon: const Icon(Icons.show_chart_outlined, size: 22),
-            selectedIcon: const Icon(Icons.show_chart, size: 22),
+            icon: Icon(Icons.bar_chart_outlined, size: 22, color: _navStats.withValues(alpha: 0.75)),
+            selectedIcon: const Icon(Icons.bar_chart_rounded, size: 24, color: _navStats),
             label: s.navStatistics,
           ),
           NavigationDestination(
-            icon: const Icon(Icons.person_outline, size: 22),
-            selectedIcon: const Icon(Icons.person, size: 22),
+            icon: Icon(Icons.person_outline, size: 22, color: _navProfile.withValues(alpha: 0.75)),
+            selectedIcon: const Icon(Icons.person_rounded, size: 24, color: _navProfile),
             label: s.navProfile,
           ),
         ],
@@ -327,6 +337,11 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     );
   }
 
+  static const _navHome = Color(0xFF0A66C2);
+  static const _navAdd = Color(0xFF4CAF50);
+  static const _navHistory = Color(0xFFFF9800);
+  static const _navStats = Color(0xFF7E57C2);
+  static const _navProfile = Color(0xFF00897B);
   String _titleForIndex(int index, S s) {
     return switch (index) {
       0 => s.navHome,
