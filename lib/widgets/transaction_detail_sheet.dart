@@ -4,8 +4,10 @@ import 'package:intl/intl.dart';
 import '../models/expense_category.dart';
 import '../models/payment_source.dart';
 import '../models/transaction.dart';
+import '../services/reminder_notification_service.dart';
+import '../services/transaction_repository.dart';
 
-class TransactionDetailSheet extends StatelessWidget {
+class TransactionDetailSheet extends StatefulWidget {
   const TransactionDetailSheet({super.key, required this.transaction});
 
   final Transaction transaction;
@@ -16,9 +18,9 @@ class TransactionDetailSheet extends StatelessWidget {
       isScrollControlled: true,
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.75,
+        initialChildSize: 0.78,
         minChildSize: 0.45,
-        maxChildSize: 0.92,
+        maxChildSize: 0.95,
         builder: (context, scrollController) => TransactionDetailSheet(
           transaction: transaction,
         ),
@@ -27,11 +29,109 @@ class TransactionDetailSheet extends StatelessWidget {
   }
 
   @override
+  State<TransactionDetailSheet> createState() => _TransactionDetailSheetState();
+}
+
+class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
+  late Transaction _txn;
+
+  @override
+  void initState() {
+    super.initState();
+    _txn = widget.transaction;
+    TransactionRepository.instance.addListener(_syncFromRepo);
+  }
+
+  @override
+  void dispose() {
+    TransactionRepository.instance.removeListener(_syncFromRepo);
+    super.dispose();
+  }
+
+  void _syncFromRepo() {
+    final matches = TransactionRepository.instance.transactions
+        .where((t) => t.id == _txn.id)
+        .toList();
+    if (matches.isNotEmpty && mounted) setState(() => _txn = matches.first);
+  }
+
+  Future<void> _setReminder() async {
+    final now = DateTime.now();
+    final initial = _txn.reminderAt != null && _txn.reminderAt!.isAfter(now)
+        ? _txn.reminderAt!
+        : now.add(const Duration(days: 1));
+
+    final date = await showDatePicker(
+      context: context,
+      initialDate: DateTime(initial.year, initial.month, initial.day),
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: now.add(const Duration(days: 365 * 3)),
+      helpText: 'Reminder date',
+    );
+    if (date == null || !mounted) return;
+
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+      helpText: 'Reminder time',
+    );
+    if (time == null || !mounted) return;
+
+    final when = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (!when.isAfter(DateTime.now())) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Pick a future date and time')),
+        );
+      }
+      return;
+    }
+
+    final updated = _txn.copyWith(reminderAt: when);
+    await TransactionRepository.instance.updateTransaction(updated);
+    try {
+      await ReminderNotificationService.instance.scheduleForTransaction(updated);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Reminder saved, but notifications need Alarms & reminders permission. Enable it in system settings.',
+          ),
+        ),
+      );
+      setState(() => _txn = updated);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _txn = updated);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Reminder set for ${DateFormat('dd MMM yyyy, hh:mm a').format(when)}',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _clearReminder() async {
+    final updated = _txn.copyWith(clearReminder: true);
+    await TransactionRepository.instance.updateTransaction(updated);
+    await ReminderNotificationService.instance.cancelForTransaction(updated.id);
+    if (!mounted) return;
+    setState(() => _txn = updated);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Reminder cleared')),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
     final dateTime = DateFormat('dd MMM yyyy, hh:mm a');
-    final isDebit = transaction.isDebit;
+    final isDebit = _txn.isDebit;
     final color = isDebit ? const Color(0xFFFF9800) : const Color(0xFF4CAF50);
+    final showReminderActions = _txn.category.isBorrowOrLend || _txn.hasReminder;
 
     return Material(
       child: ListView(
@@ -52,10 +152,10 @@ class TransactionDetailSheet extends StatelessWidget {
             children: [
               CircleAvatar(
                 radius: 24,
-                backgroundColor: transaction.paymentSource.color.withValues(alpha: 0.15),
+                backgroundColor: _txn.paymentSource.color.withValues(alpha: 0.15),
                 child: Icon(
-                  transaction.paymentSource.icon,
-                  color: transaction.paymentSource.color,
+                  _txn.paymentSource.icon,
+                  color: _txn.paymentSource.color,
                 ),
               ),
               const SizedBox(width: 12),
@@ -64,27 +164,27 @@ class TransactionDetailSheet extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      transaction.merchant ??
-                          transaction.sender ??
-                          transaction.paymentSource.label,
+                      _txn.merchant ??
+                          _txn.sender ??
+                          _txn.paymentSource.label,
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.bold,
                           ),
                     ),
                     Text(
-                      '${isDebit ? 'Spent' : 'Received'} · ${transaction.category.label}',
+                      '${isDebit ? 'Spent' : 'Received'} · ${_txn.category.label}',
                       style: TextStyle(color: Colors.grey.shade600),
                     ),
                   ],
                 ),
               ),
-              if (transaction.isImportant)
+              if (_txn.isImportant)
                 const Icon(Icons.star, color: Colors.amber, size: 28),
             ],
           ),
           const SizedBox(height: 20),
           Text(
-            '${isDebit ? '-' : '+'}${currency.format(transaction.amount)}',
+            '${isDebit ? '-' : '+'}${currency.format(_txn.amount)}',
             style: TextStyle(
               fontSize: 32,
               fontWeight: FontWeight.bold,
@@ -95,47 +195,69 @@ class TransactionDetailSheet extends StatelessWidget {
           _DetailRow(
             icon: Icons.event,
             label: 'Transaction time',
-            value: dateTime.format(transaction.timestamp),
+            value: dateTime.format(_txn.timestamp),
           ),
-          if (transaction.capturedAt != null)
+          if (_txn.capturedAt != null)
             _DetailRow(
               icon: Icons.download_done,
               label: 'Tracked in app',
-              value: dateTime.format(transaction.capturedAt!),
+              value: dateTime.format(_txn.capturedAt!),
             ),
           _DetailRow(
             icon: Icons.account_balance_wallet_outlined,
             label: 'Payment source',
-            value: transaction.paymentSource.label,
+            value: _txn.paymentSource.label,
           ),
           _DetailRow(
             icon: Icons.category_outlined,
             label: 'Category',
-            value: transaction.category.label,
+            value: _txn.category.label,
           ),
           _DetailRow(
             icon: Icons.input,
             label: 'Capture channel',
-            value: _channelLabel(transaction.captureChannel),
+            value: _channelLabel(_txn.captureChannel),
           ),
-          if (transaction.transactionUid != null)
+          if (_txn.transactionUid != null)
             _DetailRow(
               icon: Icons.tag,
               label: 'Reference / UTR',
-              value: transaction.transactionUid!,
+              value: _txn.transactionUid!,
             ),
-          if (transaction.merchant != null)
+          if (_txn.merchant != null)
             _DetailRow(
               icon: Icons.storefront_outlined,
               label: 'Merchant / Payee',
-              value: transaction.merchant!,
+              value: _txn.merchant!,
             ),
-          if (transaction.sender != null)
+          if (_txn.sender != null)
             _DetailRow(
               icon: Icons.sms_outlined,
               label: 'Sender',
-              value: transaction.sender!,
+              value: _txn.sender!,
             ),
+          if (_txn.reminderAt != null)
+            _DetailRow(
+              icon: Icons.alarm,
+              label: 'Reminder',
+              value: dateTime.format(_txn.reminderAt!),
+            ),
+          if (showReminderActions) ...[
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: _setReminder,
+              icon: const Icon(Icons.alarm_add),
+              label: Text(_txn.hasReminder ? 'Change reminder' : 'Set reminder'),
+            ),
+            if (_txn.hasReminder) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _clearReminder,
+                icon: const Icon(Icons.alarm_off),
+                label: const Text('Clear reminder'),
+              ),
+            ],
+          ],
           const SizedBox(height: 12),
           Text(
             'Raw text',
@@ -150,24 +272,24 @@ class TransactionDetailSheet extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
-              transaction.rawText,
+              _txn.rawText,
               style: const TextStyle(fontSize: 13, height: 1.4),
             ),
           ),
-          if (transaction.isRecurring || transaction.isAutoDebit) ...[
+          if (_txn.isRecurring || _txn.isAutoDebit) ...[
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               children: [
-                if (transaction.isRecurring)
-                  Chip(
-                    avatar: const Icon(Icons.repeat, size: 16),
-                    label: const Text('Recurring'),
+                if (_txn.isRecurring)
+                  const Chip(
+                    avatar: Icon(Icons.repeat, size: 16),
+                    label: Text('Recurring'),
                   ),
-                if (transaction.isAutoDebit)
-                  Chip(
-                    avatar: const Icon(Icons.autorenew, size: 16),
-                    label: const Text('Auto-debit'),
+                if (_txn.isAutoDebit)
+                  const Chip(
+                    avatar: Icon(Icons.autorenew, size: 16),
+                    label: Text('Auto-debit'),
                   ),
               ],
             ),

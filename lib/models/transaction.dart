@@ -25,6 +25,7 @@ class Transaction {
     this.isAutoDebit = false,
     this.isRecurring = false,
     this.isImportant = false,
+    this.reminderAt,
   });
 
   final String id;
@@ -45,9 +46,12 @@ class Transaction {
   final bool isAutoDebit;
   final bool isRecurring;
   final bool isImportant;
+  /// Optional reminder for borrow/lend (and any txn).
+  final DateTime? reminderAt;
 
   bool get isDebit => type == TransactionType.debit;
   bool get isCredit => type == TransactionType.credit;
+  bool get hasReminder => reminderAt != null;
 
   Transaction copyWith({
     String? id,
@@ -68,6 +72,8 @@ class Transaction {
     bool? isAutoDebit,
     bool? isRecurring,
     bool? isImportant,
+    DateTime? reminderAt,
+    bool clearReminder = false,
   }) {
     return Transaction(
       id: id ?? this.id,
@@ -88,6 +94,7 @@ class Transaction {
       isAutoDebit: isAutoDebit ?? this.isAutoDebit,
       isRecurring: isRecurring ?? this.isRecurring,
       isImportant: isImportant ?? this.isImportant,
+      reminderAt: clearReminder ? null : (reminderAt ?? this.reminderAt),
     );
   }
 
@@ -110,12 +117,22 @@ class Transaction {
         'isAutoDebit': isAutoDebit,
         'isRecurring': isRecurring,
         'isImportant': isImportant,
+        'reminderAt': reminderAt?.toIso8601String(),
       };
 
   factory Transaction.fromJson(Map<String, dynamic> json) {
     final captureChannel = json.containsKey('captureChannel')
         ? CaptureChannel.values.byName(json['captureChannel'] as String)
         : CaptureChannel.values.byName(json['source'] as String);
+
+    ExpenseCategory category;
+    try {
+      category = json.containsKey('category')
+          ? ExpenseCategory.values.byName(json['category'] as String)
+          : ExpenseCategory.other;
+    } catch (_) {
+      category = ExpenseCategory.other;
+    }
 
     return Transaction(
       id: json['id'] as String,
@@ -127,9 +144,7 @@ class Transaction {
       paymentSource: json.containsKey('paymentSource')
           ? PaymentSource.values.byName(json['paymentSource'] as String)
           : PaymentSource.other,
-      category: json.containsKey('category')
-          ? ExpenseCategory.values.byName(json['category'] as String)
-          : ExpenseCategory.other,
+      category: category,
       packageName: json['packageName'] as String?,
       sender: json['sender'] as String?,
       timestamp: DateTime.parse(json['timestamp'] as String),
@@ -142,6 +157,9 @@ class Transaction {
       isAutoDebit: json['isAutoDebit'] as bool? ?? false,
       isRecurring: json['isRecurring'] as bool? ?? false,
       isImportant: json['isImportant'] as bool? ?? false,
+      reminderAt: json['reminderAt'] != null
+          ? DateTime.tryParse(json['reminderAt'] as String)
+          : null,
     );
   }
 

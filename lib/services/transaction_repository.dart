@@ -104,6 +104,22 @@ class TransactionRepository extends ChangeNotifier {
   }) =>
       totalDebit(period: period, category: category, reference: reference);
 
+  /// Total amount tagged with [category] (debit + credit) in the period.
+  double totalForCategory(
+    ExpenseCategory category, {
+    PeriodFilter? period,
+    DateTime? reference,
+  }) =>
+      filtered(period: period, reference: reference, categoryFilter: category)
+          .fold(0.0, (sum, t) => sum + t.amount);
+
+  int countForCategory(
+    ExpenseCategory category, {
+    PeriodFilter? period,
+    DateTime? reference,
+  }) =>
+      filtered(period: period, reference: reference, categoryFilter: category).length;
+
   int transactionCount({PeriodFilter? period, DateTime? reference}) =>
       filtered(period: period, reference: reference).length;
 

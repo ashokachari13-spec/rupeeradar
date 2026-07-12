@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../models/expense_category.dart';
 import '../l10n/app_strings_scope.dart';
+import '../screens/category_transactions_screen.dart';
 import '../services/filter_preferences_service.dart';
 import '../services/transaction_repository.dart';
 import '../widgets/category_pie_chart.dart';
@@ -175,9 +176,22 @@ class HomeScreen extends StatelessWidget {
       builder: (context, _) {
         final period = filters.periodFilter;
         final reference = filters.periodReference;
-        final categories = repository.categoryBreakdown(period: period, reference: reference);
-        final topCategory = repository.topSpendingCategory(period: period, reference: reference);
+        final categories = repository
+            .categoryBreakdown(period: period, reference: reference)
+            .where((c) => !c.category.isBorrowOrLend)
+            .toList();
+        final topCategory = categories.isEmpty || categories.first.spent <= 0
+            ? null
+            : categories.first.category;
         final sourceBreakdown = repository.sourceBreakdown(period: period, reference: reference);
+        final borrowedTotal =
+            repository.totalForCategory(ExpenseCategory.borrow, period: period, reference: reference);
+        final lentTotal =
+            repository.totalForCategory(ExpenseCategory.lend, period: period, reference: reference);
+        final borrowedCount =
+            repository.countForCategory(ExpenseCategory.borrow, period: period, reference: reference);
+        final lentCount =
+            repository.countForCategory(ExpenseCategory.lend, period: period, reference: reference);
 
         return RefreshIndicator(
           onRefresh: onRefresh,
@@ -191,7 +205,6 @@ class HomeScreen extends StatelessWidget {
                 key: ValueKey('summary-$animationKey'),
                 spent: currencyFormat.format(repository.totalDebit(period: period, reference: reference)),
                 received: currencyFormat.format(repository.totalCredit(period: period, reference: reference)),
-                count: '${repository.transactionCount(period: period, reference: reference)}',
                 selectedFilter: filters.typeFilter,
                 onFilterChanged: filters.setTypeFilter,
                 debitColor: _debitColor,
@@ -232,6 +245,19 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(height: 8),
+              _BorrowLendDashboard(
+                borrowed: currencyFormat.format(borrowedTotal),
+                lent: currencyFormat.format(lentTotal),
+                borrowedCount: borrowedCount,
+                lentCount: lentCount,
+                net: currencyFormat.format(borrowedTotal - lentTotal),
+                onTapBorrowed: () =>
+                    CategoryTransactionsScreen.open(context, ExpenseCategory.borrow),
+                onTapLent: () =>
+                    CategoryTransactionsScreen.open(context, ExpenseCategory.lend),
+              ),
+              const SizedBox(height: 20),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
@@ -273,6 +299,168 @@ class HomeScreen extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _BorrowLendDashboard extends StatelessWidget {
+  const _BorrowLendDashboard({
+    required this.borrowed,
+    required this.lent,
+    required this.borrowedCount,
+    required this.lentCount,
+    required this.net,
+    required this.onTapBorrowed,
+    required this.onTapLent,
+  });
+
+  final String borrowed;
+  final String lent;
+  final int borrowedCount;
+  final int lentCount;
+  final String net;
+  final VoidCallback onTapBorrowed;
+  final VoidCallback onTapLent;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            s.borrowAndLend,
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _BorrowLendTile(
+                          icon: ExpenseCategory.borrow.icon,
+                          color: ExpenseCategory.borrow.color,
+                          label: s.borrowed,
+                          amount: borrowed,
+                          count: borrowedCount,
+                          onTap: onTapBorrowed,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _BorrowLendTile(
+                          icon: ExpenseCategory.lend.icon,
+                          color: ExpenseCategory.lend.color,
+                          label: s.lent,
+                          amount: lent,
+                          count: lentCount,
+                          onTap: onTapLent,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 16),
+                  Row(
+                    children: [
+                      Icon(Icons.balance, size: 18, color: theme.colorScheme.primary),
+                      const SizedBox(width: 8),
+                      Text(
+                        s.borrowLendNet,
+                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const Spacer(),
+                      Text(
+                        net,
+                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BorrowLendTile extends StatelessWidget {
+  const _BorrowLendTile({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.amount,
+    required this.count,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String amount;
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: color.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: color.withValues(alpha: 0.25)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 16, color: color),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: color,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, size: 16, color: color.withValues(alpha: 0.7)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                amount,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                '$count txn${count == 1 ? '' : 's'}',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

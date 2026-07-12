@@ -12,6 +12,8 @@ enum ExpenseCategory {
   health,
   transfer,
   salary,
+  borrow,
+  lend,
   other,
 }
 
@@ -28,6 +30,8 @@ extension ExpenseCategoryX on ExpenseCategory {
         ExpenseCategory.health => Icons.medical_services,
         ExpenseCategory.transfer => Icons.swap_horiz,
         ExpenseCategory.salary => Icons.work,
+        ExpenseCategory.borrow => Icons.call_received,
+        ExpenseCategory.lend => Icons.call_made,
         ExpenseCategory.other => Icons.category,
       };
 
@@ -41,8 +45,14 @@ extension ExpenseCategoryX on ExpenseCategory {
         ExpenseCategory.health => const Color(0xFF00838F),
         ExpenseCategory.transfer => const Color(0xFF5D4037),
         ExpenseCategory.salary => const Color(0xFF388E3C),
+        ExpenseCategory.borrow => const Color(0xFF00897B),
+        ExpenseCategory.lend => const Color(0xFF5E35B1),
         ExpenseCategory.other => const Color(0xFF757575),
       };
+
+  /// Categories tracked on the Borrow & Lend home dashboard (not expense pie).
+  bool get isBorrowOrLend =>
+      this == ExpenseCategory.borrow || this == ExpenseCategory.lend;
 
   static List<ExpenseCategory> get selectable => ExpenseCategory.values;
 }

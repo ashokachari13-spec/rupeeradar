@@ -98,6 +98,11 @@ class TransactionTile extends StatelessWidget {
                             padding: EdgeInsets.only(left: 4),
                             child: Icon(Icons.star, size: 16, color: Colors.amber),
                           ),
+                        if (transaction.hasReminder)
+                          const Padding(
+                            padding: EdgeInsets.only(left: 4),
+                            child: Icon(Icons.alarm, size: 16, color: Color(0xFF00897B)),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 2),

@@ -63,10 +63,24 @@ class _HistoryScreenState extends State<HistoryScreen> {
         final allVisibleSelected = sorted.isNotEmpty &&
             sorted.every((t) => _selectedIds.contains(t.id));
 
-        return Column(
+          return Column(
           children: [
             const PeriodFilterChips(),
             const TransactionFiltersPanel(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${sorted.length} transaction${sorted.length == 1 ? '' : 's'}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
+                  ),
+                ),
+              ),
+            ),
             if (_selectionMode)
               _SelectionBar(
                 selectedCount: _selectedIds.length,

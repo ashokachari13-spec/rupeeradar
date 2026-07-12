@@ -178,8 +178,9 @@ class TransactionParser {
             fallback: transaction.paymentSource,
           );
 
-    final category = (transaction.isManual || preserveReceiptFields) &&
-            transaction.category != ExpenseCategory.other
+    // Manual + receipt categories are user/parser-chosen — do not overwrite
+    // (receipt OCR rarely contains "borrow"/"lend", so re-detect would drop them).
+    final category = transaction.isManual || preserveReceiptFields
         ? transaction.category
         : detectCategory(
             transaction.rawText,
@@ -358,6 +359,8 @@ class TransactionParser {
     const bills = ['electricity', 'bill', 'recharge', 'jio', 'airtel', 'vi ', 'bsnl', 'broadband', 'gas'];
     const entertainment = ['netflix', 'spotify', 'bookmyshow', 'prime', 'hotstar', 'movie', 'google play'];
     const health = ['pharmacy', 'medplus', 'apollo', 'hospital', 'clinic', 'medicine'];
+    const borrow = ['borrow', 'borrowed', 'loan from', 'took loan', 'personal loan received'];
+    const lend = ['lend', 'lent', 'loan to', 'gave loan', 'i lent'];
     const transfer = ['transfer', 'sent to', 'received from', 'vpa'];
 
     if (food.any(lower.contains)) return ExpenseCategory.food;
@@ -367,6 +370,8 @@ class TransactionParser {
     if (bills.any(lower.contains)) return ExpenseCategory.bills;
     if (entertainment.any(lower.contains)) return ExpenseCategory.entertainment;
     if (health.any(lower.contains)) return ExpenseCategory.health;
+    if (borrow.any(lower.contains)) return ExpenseCategory.borrow;
+    if (lend.any(lower.contains)) return ExpenseCategory.lend;
     if (transfer.any(lower.contains)) return ExpenseCategory.transfer;
 
     return ExpenseCategory.other;
