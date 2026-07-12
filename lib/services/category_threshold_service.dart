@@ -158,4 +158,17 @@ class CategoryThresholdService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_alertKey, _alertedKeys.toList());
   }
+
+  /// Replaces budget entries from a backup (alerts reset).
+  Future<void> replaceFromBackup(List<CategoryBudgetEntry> entries) async {
+    _entries
+      ..clear()
+      ..addAll(entries);
+    _alertedKeys.clear();
+    await _persist();
+    await _persistAlerts();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_seededKey, true);
+    notifyListeners();
+  }
 }

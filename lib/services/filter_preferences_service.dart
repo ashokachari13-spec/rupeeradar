@@ -142,4 +142,23 @@ class FilterPreferencesService extends ChangeNotifier {
     // Receipt from another calendar year (e.g. Oct 2025 while viewing Jun 2026).
     await setYearFilter(transaction.timestamp.year);
   }
+
+  Future<void> restoreFromBackup({
+    required PeriodFilter period,
+    required TransactionTypeFilter typeFilter,
+    PaymentSource? source,
+    ExpenseCategory? category,
+    required ChartGranularity chartGranularity,
+    int? selectedYear,
+  }) async {
+    if (period == PeriodFilter.year && selectedYear != null) {
+      await setYearFilter(selectedYear);
+    } else {
+      await setPeriodFilter(period);
+    }
+    await setTypeFilter(typeFilter);
+    await setSourceFilter(source);
+    await setCategoryFilter(category);
+    await setChartGranularity(chartGranularity);
+  }
 }

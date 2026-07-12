@@ -332,6 +332,19 @@ class TransactionRepository extends ChangeNotifier {
     _notify();
   }
 
+  /// Replaces all local transactions from a Drive/local backup.
+  /// Skips install-time filtering so restored history is preserved.
+  Future<void> replaceFromBackup(List<Transaction> items) async {
+    final enriched = items
+        .map((t) => TransactionParser.enrich(t))
+        .toList();
+    _transactions
+      ..clear()
+      ..addAll(_markRecurring(enriched));
+    await _persist();
+    _notify();
+  }
+
   Future<AddResult> addFromReceipt(Transaction receipt) {
     return _serializedAdd(() => _addFromReceiptUnlocked(receipt));
   }
