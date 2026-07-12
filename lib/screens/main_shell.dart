@@ -16,9 +16,9 @@ import '../services/reminder_notification_service.dart';
 import '../services/share_intent_service.dart';
 import '../services/sms_service.dart';
 import '../services/locale_service.dart';
-import '../services/theme_service.dart';
 import '../l10n/app_strings.dart';
 import '../services/transaction_repository.dart';
+import '../widgets/app_bottom_nav.dart';
 import '../widgets/rupeeradar_logo.dart';
 import 'add_transaction_screen.dart';
 import 'history_screen.dart';
@@ -37,7 +37,6 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   final _repository = TransactionRepository.instance;
   final _notificationService = NotificationService.instance;
   final _smsService = SmsService.instance;
-  final _themeService = ThemeService.instance;
   final _localeService = LocaleService.instance;
   final _shareService = ShareIntentService.instance;
 
@@ -53,7 +52,6 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _repository.addListener(_onDataChanged);
-    _themeService.addListener(_onThemeChanged);
     _localeService.addListener(_onLocaleChanged);
     _initialize();
   }
@@ -62,7 +60,6 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _repository.removeListener(_onDataChanged);
-    _themeService.removeListener(_onThemeChanged);
     _localeService.removeListener(_onLocaleChanged);
     _shareSub?.cancel();
     _smsSub?.cancel();
@@ -75,10 +72,6 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       unawaited(_loadSms());
       unawaited(_notificationService.processPendingQueue());
     }
-  }
-
-  void _onThemeChanged() {
-    if (mounted) setState(() {});
   }
 
   void _onLocaleChanged() {
@@ -235,6 +228,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     ];
 
     return Scaffold(
+      extendBody: true,
       appBar: AppBar(
         title: Row(
           children: [
@@ -261,43 +255,22 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
               onPressed: () => HomeScreen.showPrivacySecuritySheet(context),
             ),
           ],
-          if (_currentIndex != 1 && _currentIndex != 3)
+          if (_currentIndex == 0 || _currentIndex == 2)
             IconButton(
               icon: const Icon(Icons.refresh),
               onPressed: _refresh,
             ),
-          PopupMenuButton<ThemeMode>(
-            tooltip: s.appearance,
-            icon: Icon(_themeService.themeIcon),
-            onSelected: _themeService.setThemeMode,
-            itemBuilder: (context) => [
-              CheckedPopupMenuItem(
-                value: ThemeMode.light,
-                checked: _themeService.themeMode == ThemeMode.light,
-                child: Text(s.light),
-              ),
-              CheckedPopupMenuItem(
-                value: ThemeMode.dark,
-                checked: _themeService.themeMode == ThemeMode.dark,
-                child: Text(s.dark),
-              ),
-              CheckedPopupMenuItem(
-                value: ThemeMode.system,
-                checked: _themeService.themeMode == ThemeMode.system,
-                child: Text(s.system),
-              ),
-            ],
-          ),
         ],
       ),
-      body: IndexedStack(
-        index: _currentIndex,
-        children: screens,
+      body: Padding(
+        padding: const EdgeInsets.only(bottom: 86),
+        child: IndexedStack(
+          index: _currentIndex,
+          children: screens,
+        ),
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: AppBottomNav(
         selectedIndex: _currentIndex,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        height: 68,
         onDestinationSelected: (index) {
           setState(() {
             if (index == 0 && _currentIndex != 0) {
@@ -306,31 +279,36 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             _currentIndex = index;
           });
         },
-        destinations: [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined, size: 22, color: _navHome.withValues(alpha: 0.75)),
-            selectedIcon: const Icon(Icons.home_rounded, size: 24, color: _navHome),
+        items: [
+          AppBottomNavItem(
+            icon: Icons.home_outlined,
+            selectedIcon: Icons.home_rounded,
             label: s.navHome,
+            color: _navHome,
           ),
-          NavigationDestination(
-            icon: Icon(Icons.add_circle_outline, size: 22, color: _navAdd.withValues(alpha: 0.75)),
-            selectedIcon: const Icon(Icons.add_circle_rounded, size: 24, color: _navAdd),
+          AppBottomNavItem(
+            icon: Icons.add_circle_outline,
+            selectedIcon: Icons.add_circle_rounded,
             label: s.navAdd,
+            color: _navAdd,
           ),
-          NavigationDestination(
-            icon: Icon(Icons.history, size: 22, color: _navHistory.withValues(alpha: 0.75)),
-            selectedIcon: const Icon(Icons.history_rounded, size: 24, color: _navHistory),
+          AppBottomNavItem(
+            icon: Icons.history,
+            selectedIcon: Icons.history_rounded,
             label: s.navHistory,
+            color: _navHistory,
           ),
-          NavigationDestination(
-            icon: Icon(Icons.bar_chart_outlined, size: 22, color: _navStats.withValues(alpha: 0.75)),
-            selectedIcon: const Icon(Icons.bar_chart_rounded, size: 24, color: _navStats),
+          AppBottomNavItem(
+            icon: Icons.bar_chart_outlined,
+            selectedIcon: Icons.bar_chart_rounded,
             label: s.navStatistics,
+            color: _navStats,
           ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline, size: 22, color: _navProfile.withValues(alpha: 0.75)),
-            selectedIcon: const Icon(Icons.person_rounded, size: 24, color: _navProfile),
+          AppBottomNavItem(
+            icon: Icons.person_outline,
+            selectedIcon: Icons.person_rounded,
             label: s.navProfile,
+            color: _navProfile,
           ),
         ],
       ),

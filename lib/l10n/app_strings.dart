@@ -298,7 +298,7 @@ class S {
   String get lent =>
       _t(lang, 'Lent', 'ఇచ్చిన అప్పు', 'ನೀಡಿದ ಸಾಲ', 'கொடுத்த கடன்', 'കൊടുത്ത കടം', 'उधार दिया', 'दिलेले उधार');
   String get borrowLendNet =>
-      _t(lang, 'Net', 'నికరం', 'ನಿವ್ವಳ', 'நிகரம்', 'നെറ്റ്', 'शुद्ध', 'निव्वळ');
+      _t(lang, 'Net Balance', 'నికరం', 'ನಿವ್ವಳ', 'நிகரம்', 'നെറ്റ്', 'शुद्ध', 'निव्वळ');
 
   // Payment sources
   String paymentSourceLabel(PaymentSource s) => switch (s) {

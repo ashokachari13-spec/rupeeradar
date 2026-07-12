@@ -201,6 +201,7 @@ class HomeScreen extends StatelessWidget {
               if (!notificationAccessEnabled)
                 PermissionBanner(onOpenSettings: onOpenNotificationSettings),
               const PeriodFilterChips(),
+              const SizedBox(height: 12),
               SummaryCards(
                 key: ValueKey('summary-$animationKey'),
                 spent: currencyFormat.format(repository.totalDebit(period: period, reference: reference)),
@@ -252,6 +253,7 @@ class HomeScreen extends StatelessWidget {
                 borrowedCount: borrowedCount,
                 lentCount: lentCount,
                 net: currencyFormat.format(borrowedTotal - lentTotal),
+                netValue: borrowedTotal - lentTotal,
                 onTapBorrowed: () =>
                     CategoryTransactionsScreen.open(context, ExpenseCategory.borrow),
                 onTapLent: () =>
@@ -310,6 +312,7 @@ class _BorrowLendDashboard extends StatelessWidget {
     required this.borrowedCount,
     required this.lentCount,
     required this.net,
+    required this.netValue,
     required this.onTapBorrowed,
     required this.onTapLent,
   });
@@ -319,13 +322,31 @@ class _BorrowLendDashboard extends StatelessWidget {
   final int borrowedCount;
   final int lentCount;
   final String net;
+  final double netValue;
   final VoidCallback onTapBorrowed;
   final VoidCallback onTapLent;
+
+  static const _borrowGreen = Color(0xFF5F8F6A);
+  static const _lendPurple = Color(0xFF7A6B9A);
+  static const _netRed = Color(0xFFB07171);
+  static const _netGreen = Color(0xFF5F8F6A);
 
   @override
   Widget build(BuildContext context) {
     final s = context.s;
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final cardBg = isDark ? const Color(0xFF151A22) : Colors.white;
+    final nestedBg = isDark
+        ? const Color(0xFF0E1218)
+        : const Color(0xFFF3F4F6);
+    final divider = theme.colorScheme.onSurface.withValues(alpha: 0.12);
+    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.45);
+    final netColor = netValue < 0
+        ? _netRed
+        : netValue > 0
+            ? _netGreen
+            : theme.colorScheme.onSurface;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -337,54 +358,119 @@ class _BorrowLendDashboard extends StatelessWidget {
             style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _BorrowLendTile(
-                          icon: ExpenseCategory.borrow.icon,
-                          color: ExpenseCategory.borrow.color,
-                          label: s.borrowed,
-                          amount: borrowed,
-                          count: borrowedCount,
-                          onTap: onTapBorrowed,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _BorrowLendTile(
-                          icon: ExpenseCategory.lend.icon,
-                          color: ExpenseCategory.lend.color,
-                          label: s.lent,
-                          amount: lent,
-                          count: lentCount,
-                          onTap: onTapLent,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 16),
-                  Row(
-                    children: [
-                      Icon(Icons.balance, size: 18, color: theme.colorScheme.primary),
-                      const SizedBox(width: 8),
-                      Text(
-                        s.borrowLendNet,
-                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      const Spacer(),
-                      Text(
-                        net,
-                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                ],
+          Container(
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.06)
+                    : Colors.black.withValues(alpha: 0.06),
               ),
+              boxShadow: isDark
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.04),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+            ),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 14, 8, 14),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _BorrowLendSide(
+                            borrowedStyle: true,
+                            accent: _borrowGreen,
+                            label: s.borrowed,
+                            amount: borrowed,
+                            count: borrowedCount,
+                            muted: muted,
+                            onTap: onTapBorrowed,
+                          ),
+                        ),
+                        SizedBox(
+                          width: 28,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              VerticalDivider(width: 1, thickness: 1, color: divider),
+                              Container(
+                                width: 26,
+                                height: 26,
+                                decoration: BoxDecoration(
+                                  color: cardBg,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: divider, width: 1.2),
+                                ),
+                                child: Icon(
+                                  Icons.balance,
+                                  size: 14,
+                                  color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: _BorrowLendSide(
+                            borrowedStyle: false,
+                            accent: _lendPurple,
+                            label: s.lent,
+                            amount: lent,
+                            count: lentCount,
+                            muted: muted,
+                            onTap: onTapLent,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: nestedBg,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.balance,
+                          size: 18,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          s.borrowLendNet,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                            color: theme.colorScheme.onSurface.withValues(alpha: 0.75),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          net,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                            color: netColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -393,73 +479,135 @@ class _BorrowLendDashboard extends StatelessWidget {
   }
 }
 
-class _BorrowLendTile extends StatelessWidget {
-  const _BorrowLendTile({
-    required this.icon,
-    required this.color,
+class _BorrowLendSide extends StatelessWidget {
+  const _BorrowLendSide({
+    required this.borrowedStyle,
+    required this.accent,
     required this.label,
     required this.amount,
     required this.count,
+    required this.muted,
     required this.onTap,
   });
 
-  final IconData icon;
-  final Color color;
+  final bool borrowedStyle;
+  final Color accent;
   final String label;
   final String amount;
   final int count;
+  final Color muted;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: color.withValues(alpha: 0.08),
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: color.withValues(alpha: 0.25)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(
+          children: [
+            _HandCoinIcon(borrowedStyle: borrowedStyle, accent: accent),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(icon, size: 16, color: color),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: color,
-                        fontSize: 12,
-                      ),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: accent,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
                     ),
                   ),
-                  Icon(Icons.chevron_right, size: 16, color: color.withValues(alpha: 0.7)),
+                  const SizedBox(height: 2),
+                  Text(
+                    amount,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.88),
+                    ),
+                  ),
+                  Text(
+                    '$count txn${count == 1 ? '' : 's'}',
+                    style: TextStyle(fontSize: 11, color: muted),
+                  ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Text(
-                amount,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HandCoinIcon extends StatelessWidget {
+  const _HandCoinIcon({
+    required this.borrowedStyle,
+    required this.accent,
+  });
+
+  final bool borrowedStyle;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    // Same soft gold coin for both sides (like Lent in the mock).
+    const coinColor = Color(0xFFD4B56A);
+    const rupeeColor = Color(0xFF3D3A45);
+    final handColor = Color.lerp(accent, onSurface, 0.15)!;
+
+    return SizedBox(
+      width: 48,
+      height: 52,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: [
+          Positioned(
+            top: 0,
+            child: Icon(
+              borrowedStyle ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
+              size: 14,
+              color: accent,
+            ),
+          ),
+          Positioned(
+            top: 12,
+            child: Container(
+              width: 20,
+              height: 20,
+              decoration: const BoxDecoration(
+                color: coinColor,
+                shape: BoxShape.circle,
               ),
-              const SizedBox(height: 1),
-              Text(
-                '$count txn${count == 1 ? '' : 's'}',
+              alignment: Alignment.center,
+              child: const Text(
+                '₹',
                 style: TextStyle(
-                  fontSize: 10,
-                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+                  color: rupeeColor,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  height: 1,
                 ),
               ),
-            ],
+            ),
           ),
-        ),
+          Positioned(
+            bottom: -1,
+            child: Icon(
+              Icons.back_hand_rounded,
+              size: 30,
+              color: handColor,
+            ),
+          ),
+        ],
       ),
     );
   }

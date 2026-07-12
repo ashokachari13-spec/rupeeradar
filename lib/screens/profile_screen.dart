@@ -8,6 +8,7 @@ import '../services/google_drive_backup_service.dart';
 import '../services/locale_service.dart';
 import '../services/payment_app_monitor_service.dart';
 import '../services/profile_service.dart';
+import '../services/theme_service.dart';
 import '../services/transaction_repository.dart';
 import '../l10n/app_strings_scope.dart';
 import '../models/app_language.dart';
@@ -30,6 +31,7 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   final _profileService = ProfileService.instance;
   final _localeService = LocaleService.instance;
+  final _themeService = ThemeService.instance;
   final _lockService = AppLockService.instance;
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
@@ -47,9 +49,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _nameController.text = _profileService.name;
     _emailController.text = _profileService.email;
     _selectedDob = _profileService.dateOfBirth;
-    _editing = !_profileService.isSetupComplete;
+    _editing = false;
     _profileService.addListener(_onProfileChanged);
     _localeService.addListener(_onLocaleChanged);
+    _themeService.addListener(_onThemeChanged);
     _lockService.addListener(_onLockChanged);
     _loadInstallDate();
     _checkBiometric();
@@ -57,6 +60,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _onLocaleChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onThemeChanged() {
     if (mounted) setState(() {});
   }
 
@@ -162,6 +169,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void dispose() {
     _profileService.removeListener(_onProfileChanged);
     _localeService.removeListener(_onLocaleChanged);
+    _themeService.removeListener(_onThemeChanged);
     _lockService.removeListener(_onLockChanged);
     _nameController.dispose();
     _emailController.dispose();
@@ -393,247 +401,218 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return 'Last backup: $when\n$account';
   }
 
+  String get _handle {
+    // Match profile mock: brand sub-label under the name.
+    final email = _profileService.email.trim();
+    if (email.isNotEmpty) {
+      final local = email.split('@').first;
+      if (local.isNotEmpty) return local;
+    }
+    return 'RupeeRadar';
+  }
+
+  String get _appearanceLabel {
+    final s = context.s;
+    return switch (_themeService.themeMode) {
+      ThemeMode.light => s.light,
+      ThemeMode.dark => s.dark,
+      ThemeMode.system => s.system,
+    };
+  }
+
+  Future<void> _pickAppearance() async {
+    final s = context.s;
+    final picked = await showModalBottomSheet<ThemeMode>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.light_mode_outlined),
+                title: Text(s.light),
+                trailing: _themeService.themeMode == ThemeMode.light
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => Navigator.pop(ctx, ThemeMode.light),
+              ),
+              ListTile(
+                leading: const Icon(Icons.dark_mode_outlined),
+                title: Text(s.dark),
+                trailing: _themeService.themeMode == ThemeMode.dark
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => Navigator.pop(ctx, ThemeMode.dark),
+              ),
+              ListTile(
+                leading: const Icon(Icons.brightness_auto_outlined),
+                title: Text(s.system),
+                trailing: _themeService.themeMode == ThemeMode.system
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => Navigator.pop(ctx, ThemeMode.system),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+    if (picked != null) await _themeService.setThemeMode(picked);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.s;
+    final theme = Theme.of(context);
+    final brand = RupeeRadarLogo.brandBlue;
     final count = TransactionRepository.instance.transactionCount();
     final installLabel = _installDate == null
         ? s.loading
         : DateFormat('dd MMM yyyy').format(_installDate!);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                const RupeeRadarLogo(size: 80, showLabel: true, light: false),
-                const SizedBox(height: 16),
-                if (_editing) ...[
-                  TextField(
-                    controller: _nameController,
-                    textAlign: TextAlign.center,
-                    decoration: InputDecoration(
-                      labelText: s.yourName,
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    textAlign: TextAlign.center,
-                    decoration: InputDecoration(
-                      labelText: s.email,
-                      hintText: 'you@example.com',
-                      border: const OutlineInputBorder(),
-                      prefixIcon: const Icon(Icons.email_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.cake_outlined),
-                    title: Text(s.dateOfBirth),
-                    subtitle: Text(
-                      _selectedDob == null
-                          ? s.notSet
-                          : DateFormat('dd MMM yyyy').format(_selectedDob!),
-                    ),
-                    trailing: _selectedDob != null
-                        ? IconButton(
-                            icon: const Icon(Icons.clear, size: 20),
-                            onPressed: () => setState(() => _selectedDob = null),
-                          )
-                        : const Icon(Icons.chevron_right),
-                    onTap: _pickDateOfBirth,
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: _saveProfile,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: RupeeRadarLogo.brandBlue,
-                      foregroundColor: Colors.white,
-                    ),
-                    child: Text(s.saveProfile),
-                  ),
-                ] else ...[
-                  Text(
-                    _profileService.name,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                    textAlign: TextAlign.center,
-                  ),
-                  if (_profileService.email.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      _profileService.email,
-                      style: TextStyle(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onSurface
-                            .withValues(alpha: 0.7),
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                  if (_profileService.dateOfBirth != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      s.bornOn(DateFormat('dd MMM yyyy').format(_profileService.dateOfBirth!)),
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onSurface
-                            .withValues(alpha: 0.6),
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ],
-              ],
+        if (_editing)
+          _EditProfileCard(
+            nameController: _nameController,
+            emailController: _emailController,
+            selectedDob: _selectedDob,
+            onPickDob: _pickDateOfBirth,
+            onClearDob: () => setState(() => _selectedDob = null),
+            onSave: _saveProfile,
+            onCancel: () => setState(() {
+              _nameController.text = _profileService.name;
+              _emailController.text = _profileService.email;
+              _selectedDob = _profileService.dateOfBirth;
+              _editing = false;
+            }),
+          )
+        else
+          _ProfileHeroCard(
+            name: _profileService.name.isEmpty ? 'RupeeRadar User' : _profileService.name,
+            handle: _handle,
+            installLabel: installLabel,
+            transactionCount: count,
+            trackingSinceLabel: s.trackingSince,
+            onEdit: () => setState(() => _editing = true),
+          ),
+        const SizedBox(height: 14),
+        _SettingsGroup(
+          children: [
+            _SettingsRow(
+              icon: Icons.notifications_active_outlined,
+              title: s.notificationAccess,
+              subtitle: widget.notificationAccessEnabled ? s.enabled : s.notEnabled,
+              onTap: widget.onOpenNotificationSettings,
             ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (_profileService.email.isNotEmpty)
-          _InfoTile(
-            icon: Icons.email_outlined,
-            title: s.email,
-            subtitle: _profileService.email,
-          ),
-        if (_profileService.dateOfBirth != null)
-          _InfoTile(
-            icon: Icons.cake_outlined,
-            title: s.dateOfBirth,
-            subtitle: DateFormat('dd MMM yyyy').format(_profileService.dateOfBirth!),
-          ),
-        _InfoTile(
-          icon: Icons.calendar_month,
-          title: s.trackingSince,
-          subtitle: installLabel,
-        ),
-        _InfoTile(
-          icon: Icons.receipt_long,
-          title: s.totalTransactions,
-          subtitle: s.trackedCount(count),
-        ),
-        _InfoTile(
-          icon: Icons.notifications_active,
-          title: s.notificationAccess,
-          subtitle: widget.notificationAccessEnabled ? s.enabled : s.notEnabled,
-          onTap: widget.onOpenNotificationSettings,
-        ),
-        _InfoTile(
-          icon: Icons.timer_outlined,
-          title: s.paymentAppReminder,
-          subtitle: _usageAccessEnabled
-              ? s.paymentAppReminderEnabled
-              : s.paymentAppReminderDisabled,
-          onTap: _openUsageSettings,
-        ),
-        _InfoTile(
-          icon: Icons.language_outlined,
-          title: s.language,
-          subtitle: _localeService.language.label,
-          onTap: _pickLanguage,
-        ),
-        const SizedBox(height: 8),
-        Card(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ListTile(
-                leading: Icon(Icons.cloud_outlined, color: RupeeRadarLogo.brandBlue),
-                title: const Text('Google Drive backup'),
-                subtitle: Text(_backupStatusSubtitle()),
-                isThreeLine: BackupService.instance.lastBackupAt != null,
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: _backupBusy
-                    ? const SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.cloud_upload_outlined),
-                title: const Text('Backup now'),
-                subtitle: const Text('Sign in with Google and save to your Drive'),
-                enabled: !_backupBusy,
-                onTap: _backupToDrive,
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.cloud_download_outlined),
-                title: const Text('Restore from Drive'),
-                subtitle: const Text('Sign in and replace data from your backup'),
-                enabled: !_backupBusy,
-                onTap: _restoreFromDrive,
-              ),
-              if (GoogleDriveBackupService.instance.isSignedIn) ...[
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.logout),
-                  title: const Text('Disconnect Google'),
-                  enabled: !_backupBusy,
-                  onTap: _disconnectDrive,
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        Card(
-          child: Column(
-            children: [
-              SwitchListTile(
-                secondary: const Icon(Icons.lock_outline),
-                title: Text(s.appLock),
-                subtitle: Text(s.appLockSubtitle),
-                value: _lockService.enabled,
-                onChanged: _toggleAppLock,
-              ),
-              if (_lockService.enabled) ...[
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.pin),
-                  title: Text(s.changePin),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: _changePin,
-                ),
-                if (_biometricAvailable)
-                  SwitchListTile(
-                    secondary: const Icon(Icons.fingerprint),
-                    title: Text(s.useFingerprint),
-                    subtitle: Text(s.fingerprintSubtitle),
-                    value: _lockService.useBiometric,
-                    onChanged: (value) => _lockService.setUseBiometric(value),
-                  ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (_profileService.isSetupComplete && !_editing)
-          Card(
-            child: ListTile(
-              leading: Icon(Icons.edit_outlined, color: RupeeRadarLogo.brandBlue),
-              title: Text(s.editProfile),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => setState(() => _editing = true),
+            _SettingsRow(
+              icon: Icons.timer_outlined,
+              title: s.paymentAppReminder,
+              subtitle: _usageAccessEnabled
+                  ? s.paymentAppReminderEnabled
+                  : s.paymentAppReminderDisabled,
+              onTap: _openUsageSettings,
             ),
-          ),
-        if (_profileService.isSetupComplete && !_editing) const SizedBox(height: 12),
+            _SettingsRow(
+              icon: Icons.language_outlined,
+              title: s.language,
+              subtitle: _localeService.language.label,
+              onTap: _pickLanguage,
+            ),
+            _SettingsRow(
+              icon: Icons.dark_mode_outlined,
+              title: s.appearance,
+              subtitle: _appearanceLabel,
+              onTap: _pickAppearance,
+              showDivider: false,
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        _SectionTitle('BACKUP & RESTORE'),
+        const SizedBox(height: 8),
+        _SettingsGroup(
+          children: [
+            _SettingsRow(
+              icon: Icons.cloud_outlined,
+              title: 'Google Drive backup',
+              subtitle: _backupStatusSubtitle(),
+              onTap: null,
+            ),
+            _SettingsRow(
+              icon: Icons.cloud_upload_outlined,
+              title: 'Backup now',
+              subtitle: 'Sign in with Google and save',
+              trailing: _backupBusy
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
+              onTap: _backupBusy ? null : _backupToDrive,
+            ),
+            _SettingsRow(
+              icon: Icons.cloud_download_outlined,
+              title: 'Restore from Drive',
+              subtitle: 'Replace data from your backup',
+              onTap: _backupBusy ? null : _restoreFromDrive,
+              showDivider: GoogleDriveBackupService.instance.isSignedIn,
+            ),
+            if (GoogleDriveBackupService.instance.isSignedIn)
+              _SettingsRow(
+                icon: Icons.logout,
+                title: 'Disconnect Google',
+                subtitle: 'Sign out of Drive backup',
+                onTap: _backupBusy ? null : _disconnectDrive,
+                showDivider: false,
+              ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        _SectionTitle('SECURITY'),
+        const SizedBox(height: 8),
+        _SettingsGroup(
+          children: [
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              secondary: Icon(Icons.lock_outline, color: brand),
+              title: Text(s.appLock),
+              subtitle: Text(s.appLockSubtitle),
+              value: _lockService.enabled,
+              onChanged: _toggleAppLock,
+            ),
+            if (_lockService.enabled) ...[
+              const Divider(height: 1),
+              _SettingsRow(
+                icon: Icons.pin_outlined,
+                title: s.changePin,
+                subtitle: 'Update your unlock PIN',
+                onTap: _changePin,
+                showDivider: _biometricAvailable,
+              ),
+              if (_biometricAvailable)
+                SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  secondary: Icon(Icons.fingerprint, color: brand),
+                  title: Text(s.useFingerprint),
+                  subtitle: Text(s.fingerprintSubtitle),
+                  value: _lockService.useBiometric,
+                  onChanged: (value) => _lockService.setUseBiometric(value),
+                ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 16),
         Text(
           s.profileFooter,
           style: TextStyle(
             fontSize: 12,
-            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
           ),
           textAlign: TextAlign.center,
         ),
@@ -642,30 +621,390 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 }
 
-class _InfoTile extends StatelessWidget {
-  const _InfoTile({
+class _ProfileHeroCard extends StatelessWidget {
+  const _ProfileHeroCard({
+    required this.name,
+    required this.handle,
+    required this.installLabel,
+    required this.transactionCount,
+    required this.trackingSinceLabel,
+    required this.onEdit,
+  });
+
+  final String name;
+  final String handle;
+  final String installLabel;
+  final int transactionCount;
+  final String trackingSinceLabel;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final brand = RupeeRadarLogo.brandBlue;
+    final isDark = theme.brightness == Brightness.dark;
+    final cardBg = isDark ? const Color(0xFF151A22) : theme.colorScheme.surface;
+    final nestedBg = isDark ? const Color(0xFF0E1218) : theme.colorScheme.surfaceContainerHighest;
+    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.55);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.06)
+              : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 74,
+                height: 74,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: RupeeRadarLogo.brandNavy,
+                  border: Border.all(color: brand.withValues(alpha: 0.95), width: 2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: brand.withValues(alpha: 0.55),
+                      blurRadius: 16,
+                      spreadRadius: 1,
+                    ),
+                    BoxShadow(
+                      color: brand.withValues(alpha: 0.25),
+                      blurRadius: 28,
+                      spreadRadius: 2,
+                    ),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: const Text(
+                  '₹',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    height: 1,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name.isEmpty ? 'RupeeRadar User' : name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 18,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      handle.startsWith('@') ? handle.substring(1) : handle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: brand,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: onEdit,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: theme.colorScheme.onSurface,
+                  side: BorderSide(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.35),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  visualDensity: VisualDensity.compact,
+                  shape: const StadiumBorder(),
+                ),
+                icon: const Icon(Icons.edit_outlined, size: 15),
+                label: const Text('Edit', style: TextStyle(fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+            decoration: BoxDecoration(
+              color: nestedBg,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _InlineStat(
+                    icon: Icons.calendar_month_outlined,
+                    value: installLabel,
+                    label: trackingSinceLabel,
+                    muted: muted,
+                  ),
+                ),
+                Container(
+                  width: 1,
+                  height: 36,
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.12),
+                ),
+                Expanded(
+                  child: _InlineStat(
+                    icon: Icons.bar_chart_rounded,
+                    value: '$transactionCount',
+                    label: 'Transactions',
+                    muted: muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InlineStat extends StatelessWidget {
+  const _InlineStat({
+    required this.icon,
+    required this.value,
+    required this.label,
+    required this.muted,
+  });
+
+  final IconData icon;
+  final String value;
+  final String label;
+  final Color muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final brand = RupeeRadarLogo.brandBlue;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: brand),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: muted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EditProfileCard extends StatelessWidget {
+  const _EditProfileCard({
+    required this.nameController,
+    required this.emailController,
+    required this.selectedDob,
+    required this.onPickDob,
+    required this.onClearDob,
+    required this.onSave,
+    this.onCancel,
+  });
+
+  final TextEditingController nameController;
+  final TextEditingController emailController;
+  final DateTime? selectedDob;
+  final VoidCallback onPickDob;
+  final VoidCallback onClearDob;
+  final VoidCallback onSave;
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            TextField(
+              controller: nameController,
+              decoration: InputDecoration(
+                labelText: s.yourName,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: InputDecoration(
+                labelText: s.email,
+                hintText: 'you@example.com',
+                border: const OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.email_outlined),
+              ),
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.cake_outlined),
+              title: Text(s.dateOfBirth),
+              subtitle: Text(
+                selectedDob == null
+                    ? s.notSet
+                    : DateFormat('dd MMM yyyy').format(selectedDob!),
+              ),
+              trailing: selectedDob != null
+                  ? IconButton(
+                      icon: const Icon(Icons.clear, size: 20),
+                      onPressed: onClearDob,
+                    )
+                  : const Icon(Icons.chevron_right),
+              onTap: onPickDob,
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                if (onCancel != null)
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: onCancel,
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                if (onCancel != null) const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: onSave,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: RupeeRadarLogo.brandBlue,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: Text(s.saveProfile),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 0.8,
+        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.75),
+      ),
+    );
+  }
+}
+
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: children),
+    );
+  }
+}
+
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
     required this.icon,
     required this.title,
     required this.subtitle,
     this.onTap,
+    this.trailing,
+    this.showDivider = true,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback? onTap;
+  final Widget? trailing;
+  final bool showDivider;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        leading: Icon(icon),
-        title: Text(title),
-        subtitle: Text(subtitle),
-        trailing: onTap != null ? const Icon(Icons.chevron_right) : null,
-        onTap: onTap,
-      ),
+    final brand = RupeeRadarLogo.brandBlue;
+    final theme = Theme.of(context);
+
+    return Column(
+      children: [
+        ListTile(
+          leading: Icon(icon, color: brand),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: Text(
+            subtitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+            ),
+          ),
+          trailing: trailing ??
+              (onTap != null
+                  ? Icon(
+                      Icons.chevron_right,
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.35),
+                    )
+                  : null),
+          onTap: onTap,
+        ),
+        if (showDivider) const Divider(height: 1, indent: 56),
+      ],
     );
   }
 }

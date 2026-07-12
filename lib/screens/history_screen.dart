@@ -4,11 +4,11 @@ import '../l10n/app_strings.dart';
 import '../models/transaction.dart';
 import '../services/filter_preferences_service.dart';
 import '../services/transaction_repository.dart';
+import '../widgets/history_timeline.dart';
 import '../widgets/transaction_detail_sheet.dart';
 import '../widgets/edit_transaction_sheet.dart';
 import '../widgets/period_filter_chips.dart';
 import '../widgets/transaction_filters.dart';
-import '../widgets/transaction_tile.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({
@@ -67,20 +67,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
           children: [
             const PeriodFilterChips(),
             const TransactionFiltersPanel(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  '${sorted.length} transaction${sorted.length == 1 ? '' : 's'}',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
-                  ),
-                ),
-              ),
-            ),
             if (_selectionMode)
               _SelectionBar(
                 selectedCount: _selectedIds.length,
@@ -92,7 +78,31 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     : () => _confirmBulkDelete(context),
               )
             else
-              _SelectButton(onPressed: () => _enterSelectionMode()),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${sorted.length} transaction${sorted.length == 1 ? '' : 's'}',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurface
+                              .withValues(alpha: 0.7),
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _enterSelectionMode,
+                      icon: const Icon(Icons.checklist, size: 20),
+                      label: const Text('Select'),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
               child: RefreshIndicator(
                 onRefresh: widget.onRefresh,
@@ -115,28 +125,19 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           ),
                         ],
                       )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                        itemCount: sorted.length,
-                        itemBuilder: (context, index) {
-                          final tx = sorted[index];
-                          final selected = _selectedIds.contains(tx.id);
-                          return TransactionTile(
-                            transaction: tx,
-                            debitColor: _debitColor,
-                            creditColor: _creditColor,
-                            selectionMode: _selectionMode,
-                            selected: selected,
-                            onSelected: (value) => _setSelected(tx.id, value),
-                            onTap: _selectionMode
-                                ? () => _setSelected(tx.id, !selected)
-                                : () => TransactionDetailSheet.show(context, tx),
-                            onEdit: () => EditTransactionSheet.show(context, tx),
-                            onDelete: () => _confirmDelete(context, tx),
-                            onToggleImportant: () =>
-                                repository.toggleImportant(tx.id),
-                          );
-                        },
+                    : HistoryTimeline(
+                        transactions: sorted,
+                        debitColor: _debitColor,
+                        creditColor: _creditColor,
+                        selectionMode: _selectionMode,
+                        selectedIds: _selectedIds,
+                        onSelected: _setSelected,
+                        onTap: (tx) => _selectionMode
+                            ? _setSelected(tx.id, !_selectedIds.contains(tx.id))
+                            : TransactionDetailSheet.show(context, tx),
+                        onEdit: (tx) => EditTransactionSheet.show(context, tx),
+                        onDelete: (tx) => _confirmDelete(context, tx),
+                        onToggleImportant: (tx) => repository.toggleImportant(tx.id),
                       ),
               ),
             ),
@@ -242,27 +243,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
         SnackBar(content: Text('Deleted $count transaction${count == 1 ? '' : 's'}')),
       );
     }
-  }
-}
-
-class _SelectButton extends StatelessWidget {
-  const _SelectButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: TextButton.icon(
-          onPressed: onPressed,
-          icon: const Icon(Icons.checklist, size: 20),
-          label: const Text('Select'),
-        ),
-      ),
-    );
   }
 }
 
