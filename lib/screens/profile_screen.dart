@@ -1,18 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
+import '../constants/borrow_lend_reminder.dart';
+import '../constants/faq_content.dart';
+import '../constants/support_contact.dart';
 import '../services/app_install_service.dart';
 import '../services/app_lock_service.dart';
 import '../services/backup_service.dart';
 import '../services/google_drive_backup_service.dart';
 import '../services/locale_service.dart';
+import '../services/notification_preferences_service.dart';
 import '../services/payment_app_monitor_service.dart';
 import '../services/profile_service.dart';
+import '../services/report_notification_service.dart';
 import '../services/theme_service.dart';
 import '../services/transaction_repository.dart';
 import '../l10n/app_strings_scope.dart';
 import '../models/app_language.dart';
 import '../widgets/rupeeradar_logo.dart';
+import 'feedback_portal_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -33,6 +41,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _localeService = LocaleService.instance;
   final _themeService = ThemeService.instance;
   final _lockService = AppLockService.instance;
+  final _notifPrefs = NotificationPreferencesService.instance;
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   DateTime? _installDate;
@@ -54,9 +63,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _localeService.addListener(_onLocaleChanged);
     _themeService.addListener(_onThemeChanged);
     _lockService.addListener(_onLockChanged);
+    _notifPrefs.addListener(_onNotifPrefsChanged);
     _loadInstallDate();
     _checkBiometric();
     _checkUsageAccess();
+  }
+
+  void _onNotifPrefsChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onLocaleChanged() {
@@ -171,9 +185,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _localeService.removeListener(_onLocaleChanged);
     _themeService.removeListener(_onThemeChanged);
     _lockService.removeListener(_onLockChanged);
+    _notifPrefs.removeListener(_onNotifPrefsChanged);
     _nameController.dispose();
     _emailController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openHelpCenter() async {
+    final uri = Uri.parse(
+      'mailto:${SupportContact.email}?subject=${Uri.encodeComponent('RupeeRadar Help')}',
+    );
+    final ok = await launchUrl(uri);
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Email us at ${SupportContact.email}')),
+      );
+    }
+  }
+
+  Future<void> _updateReportPref(Future<void> Function() update) async {
+    await update();
+    await ReportNotificationService.instance.syncSchedules();
   }
 
   Future<void> _pickDateOfBirth() async {
@@ -393,7 +426,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final last = meta.lastBackupAt;
     if (last == null) {
       return account == null
-          ? 'Save a copy to your Drive (data stays yours)'
+          ? 'Saves name, email, birthday, and transactions to Drive'
           : 'Connected as $account — not backed up yet';
     }
     final when = DateFormat('dd MMM yyyy, hh:mm a').format(last);
@@ -476,6 +509,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
+        const _KnowMeBetterCard(),
+        const SizedBox(height: 14),
         if (_editing)
           _EditProfileCard(
             nameController: _nameController,
@@ -500,7 +535,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             trackingSinceLabel: s.trackingSince,
             onEdit: () => setState(() => _editing = true),
           ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 18),
+        _SectionTitle('NOTIFICATIONS'),
+        const SizedBox(height: 8),
         _SettingsGroup(
           children: [
             _SettingsRow(
@@ -517,6 +554,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   : s.paymentAppReminderDisabled,
               onTap: _openUsageSettings,
             ),
+            _SettingsRow(
+              icon: Icons.handshake_outlined,
+              title: 'Borrow & Lend reminders',
+              subtitle:
+                  'Auto-remind ${BorrowLendReminderConfig.delayLabel} after adding',
+              onTap: null,
+              showDivider: false,
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _ReportPreferencesCard(
+          weekly: _notifPrefs.weeklyReport,
+          monthly: _notifPrefs.monthlyReport,
+          quarterly: _notifPrefs.quarterlyReport,
+          delivery: _notifPrefs.delivery,
+          onWeekly: (v) => _updateReportPref(() => _notifPrefs.setWeeklyReport(v)),
+          onMonthly: (v) =>
+              _updateReportPref(() => _notifPrefs.setMonthlyReport(v)),
+          onQuarterly: (v) =>
+              _updateReportPref(() => _notifPrefs.setQuarterlyReport(v)),
+          onDelivery: (v) => _updateReportPref(() => _notifPrefs.setDelivery(v)),
+        ),
+        const SizedBox(height: 18),
+        _SettingsGroup(
+          children: [
             _SettingsRow(
               icon: Icons.language_outlined,
               title: s.language,
@@ -605,6 +668,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   onChanged: (value) => _lockService.setUseBiometric(value),
                 ),
             ],
+            const Divider(height: 1),
+            _SettingsRow(
+              icon: Icons.help_outline_rounded,
+              title: 'Help Center',
+              subtitle: SupportContact.email,
+              onTap: _openHelpCenter,
+              showDivider: false,
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        _SectionTitle('FEEDBACK'),
+        const SizedBox(height: 8),
+        _SettingsGroup(
+          children: [
+            _SettingsRow(
+              icon: Icons.feedback_outlined,
+              title: 'Feedback Portal',
+              subtitle: 'Write feedback & attach screenshots',
+              onTap: () => FeedbackPortalScreen.open(context),
+              showDivider: false,
+            ),
           ],
         ),
         const SizedBox(height: 16),
@@ -617,6 +702,80 @@ class _ProfileScreenState extends State<ProfileScreen> {
           textAlign: TextAlign.center,
         ),
       ],
+    );
+  }
+}
+
+class _KnowMeBetterCard extends StatelessWidget {
+  const _KnowMeBetterCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final brand = RupeeRadarLogo.brandBlue;
+    final isDark = theme.brightness == Brightness.dark;
+    final cardBg = isDark ? const Color(0xFF151A22) : theme.colorScheme.surface;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.06)
+              : Colors.black.withValues(alpha: 0.06),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: theme.copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          initiallyExpanded: false,
+          tilePadding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+          childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+          leading: Icon(Icons.auto_awesome_outlined, color: brand),
+          title: Text(
+            'Know Me Better 😊',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          subtitle: Text(
+            'FAQs about security & features',
+            style: TextStyle(
+              fontSize: 12,
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+            ),
+          ),
+          children: [
+            for (final item in FaqContent.items)
+              ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 12, 12),
+                title: Text(
+                  item.question,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      item.answer,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.4,
+                        color: theme.colorScheme.onSurface.withValues(alpha: 0.75),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -917,6 +1076,126 @@ class _EditProfileCard extends StatelessWidget {
                 ),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReportPreferencesCard extends StatelessWidget {
+  const _ReportPreferencesCard({
+    required this.weekly,
+    required this.monthly,
+    required this.quarterly,
+    required this.delivery,
+    required this.onWeekly,
+    required this.onMonthly,
+    required this.onQuarterly,
+    required this.onDelivery,
+  });
+
+  final bool weekly;
+  final bool monthly;
+  final bool quarterly;
+  final ReportDeliveryChannel delivery;
+  final ValueChanged<bool> onWeekly;
+  final ValueChanged<bool> onMonthly;
+  final ValueChanged<bool> onQuarterly;
+  final ValueChanged<ReportDeliveryChannel> onDelivery;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final brand = RupeeRadarLogo.brandBlue;
+    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.55);
+
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.assessment_outlined, color: brand, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Spending reports',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Choose which reports to receive',
+              style: TextStyle(fontSize: 12, color: muted),
+            ),
+            const SizedBox(height: 4),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('Weekly report'),
+              value: weekly,
+              onChanged: (v) => onWeekly(v ?? false),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('Monthly report'),
+              value: monthly,
+              onChanged: (v) => onMonthly(v ?? false),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('Quarterly report'),
+              value: quarterly,
+              onChanged: (v) => onQuarterly(v ?? false),
+            ),
+            const Divider(height: 16),
+            Text(
+              'How do you want this report?',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
+            SegmentedButton<ReportDeliveryChannel>(
+              segments: const [
+                ButtonSegment(
+                  value: ReportDeliveryChannel.inApp,
+                  label: Text('In-app'),
+                  icon: Icon(Icons.notifications_outlined, size: 16),
+                ),
+                ButtonSegment(
+                  value: ReportDeliveryChannel.email,
+                  label: Text('Email'),
+                  icon: Icon(Icons.email_outlined, size: 16),
+                ),
+              ],
+              selected: {delivery},
+              onSelectionChanged: (set) {
+                if (set.isNotEmpty) onDelivery(set.first);
+              },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              delivery == ReportDeliveryChannel.email
+                  ? 'Reports notify with your Profile email tagged'
+                  : 'Reports arrive as in-app push notifications',
+              style: TextStyle(fontSize: 11, color: muted),
+            ),
+            const SizedBox(height: 4),
           ],
         ),
       ),

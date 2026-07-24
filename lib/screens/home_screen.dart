@@ -6,11 +6,11 @@ import '../l10n/app_strings_scope.dart';
 import '../screens/category_transactions_screen.dart';
 import '../services/filter_preferences_service.dart';
 import '../services/transaction_repository.dart';
-import '../widgets/category_pie_chart.dart';
 import '../widgets/period_filter_chips.dart';
 import '../widgets/permission_banner.dart';
-import '../widgets/source_cluster_chart.dart';
-import '../widgets/summary_cards.dart';
+import '../widgets/spent_received_stacked_bar.dart';
+import '../widgets/trend_line_chart.dart';
+import '../models/period_filter.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
@@ -28,8 +28,9 @@ class HomeScreen extends StatelessWidget {
   final Future<void> Function() onRefresh;
   final VoidCallback onOpenNotificationSettings;
 
-  static const _debitColor = Color(0xFFFF9800);
-  static const _creditColor = Color(0xFF4CAF50);
+  // Softened ~10% vs solid Material orange/green for less harsh contrast.
+  static const _debitColor = Color(0xFFFFA21A);
+  static const _creditColor = Color(0xFF5EB761);
 
   static void showHowItWorksSheet(BuildContext context) {
     _showInfoSheet(
@@ -176,14 +177,26 @@ class HomeScreen extends StatelessWidget {
       builder: (context, _) {
         final period = filters.periodFilter;
         final reference = filters.periodReference;
-        final categories = repository
-            .categoryBreakdown(period: period, reference: reference)
-            .where((c) => !c.category.isBorrowOrLend)
+        final spentCategories = repository
+            .categoryBreakdown(
+              period: period,
+              reference: reference,
+              typeFilter: TransactionTypeFilter.debit,
+            )
+            .where((c) => !c.category.isBorrowOrLend && c.debitTotal > 0)
             .toList();
-        final topCategory = categories.isEmpty || categories.first.spent <= 0
-            ? null
-            : categories.first.category;
-        final sourceBreakdown = repository.sourceBreakdown(period: period, reference: reference);
+        final receivedCategories = repository
+            .categoryBreakdown(
+              period: period,
+              reference: reference,
+              typeFilter: TransactionTypeFilter.credit,
+            )
+            .where((c) => !c.category.isBorrowOrLend && c.creditTotal > 0)
+            .toList();
+        final spentTotal =
+            repository.totalDebit(period: period, reference: reference);
+        final receivedTotal =
+            repository.totalCredit(period: period, reference: reference);
         final borrowedTotal =
             repository.totalForCategory(ExpenseCategory.borrow, period: period, reference: reference);
         final lentTotal =
@@ -192,6 +205,11 @@ class HomeScreen extends StatelessWidget {
             repository.countForCategory(ExpenseCategory.borrow, period: period, reference: reference);
         final lentCount =
             repository.countForCategory(ExpenseCategory.lend, period: period, reference: reference);
+        final chartPoints = repository.chartData(
+          granularity: PeriodFilterHelper.granularityForPeriod(period),
+          period: period,
+          reference: reference,
+        );
 
         return RefreshIndicator(
           onRefresh: onRefresh,
@@ -202,51 +220,16 @@ class HomeScreen extends StatelessWidget {
                 PermissionBanner(onOpenSettings: onOpenNotificationSettings),
               const PeriodFilterChips(),
               const SizedBox(height: 12),
-              SummaryCards(
-                key: ValueKey('summary-$animationKey'),
-                spent: currencyFormat.format(repository.totalDebit(period: period, reference: reference)),
-                received: currencyFormat.format(repository.totalCredit(period: period, reference: reference)),
-                selectedFilter: filters.typeFilter,
-                onFilterChanged: filters.setTypeFilter,
-                debitColor: _debitColor,
-                creditColor: _creditColor,
+              SpentReceivedStackedBar(
+                key: ValueKey('stacked-$animationKey'),
+                spentTotal: spentTotal,
+                receivedTotal: receivedTotal,
+                spentCategories: spentCategories,
+                receivedCategories: receivedCategories,
+                spentColor: _debitColor,
+                receivedColor: _creditColor,
               ),
               const SizedBox(height: 20),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  s.expenseCategories,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                ),
-              ),
-              if (topCategory != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: Text(
-                    s.highestSpending(topCategory.label),
-                    style: TextStyle(
-                      color: topCategory.color,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: CategoryPieChart(
-                      key: ValueKey('pie-$animationKey'),
-                      categories: categories,
-                      highlightCategory: topCategory,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
               _BorrowLendDashboard(
                 borrowed: currencyFormat.format(borrowedTotal),
                 lent: currencyFormat.format(lentTotal),
@@ -262,23 +245,45 @@ class HomeScreen extends StatelessWidget {
               const SizedBox(height: 20),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  s.byPaymentSource,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.trendLabel(period),
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
                       ),
+                    ),
+                    IconButton(
+                      tooltip: 'Fullscreen',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.fullscreen_rounded),
+                      onPressed: () => TrendLineChart.openFullscreen(
+                        context,
+                        period: period,
+                        chartPoints: chartPoints,
+                        debitColor: _debitColor,
+                        creditColor: _creditColor,
+                      ),
+                    ),
+                  ],
                 ),
               ),
+              const SizedBox(height: 8),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Card(
+                  clipBehavior: Clip.none,
                   child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: SourceClusterChart(
-                      key: ValueKey('bars-$animationKey'),
-                      sources: sourceBreakdown,
+                    padding: const EdgeInsets.fromLTRB(4, 12, 8, 8),
+                    child: TrendLineChart(
+                      key: ValueKey('trend-$animationKey'),
+                      period: period,
+                      chartPoints: chartPoints,
                       debitColor: _debitColor,
                       creditColor: _creditColor,
+                      showFullscreenButton: false,
                     ),
                   ),
                 ),
@@ -326,10 +331,10 @@ class _BorrowLendDashboard extends StatelessWidget {
   final VoidCallback onTapBorrowed;
   final VoidCallback onTapLent;
 
-  static const _borrowGreen = Color(0xFF5F8F6A);
-  static const _lendPurple = Color(0xFF7A6B9A);
-  static const _netRed = Color(0xFFB07171);
-  static const _netGreen = Color(0xFF5F8F6A);
+  static const _borrowGreen = Color(0xFF1B7A4E);
+  static const _lendPurple = Color(0xFF5B3FA0);
+  static const _netRed = Color(0xFFC62828);
+  static const _netGreen = Color(0xFF1B7A4E);
 
   @override
   Widget build(BuildContext context) {
@@ -341,7 +346,7 @@ class _BorrowLendDashboard extends StatelessWidget {
         ? const Color(0xFF0E1218)
         : const Color(0xFFF3F4F6);
     final divider = theme.colorScheme.onSurface.withValues(alpha: 0.12);
-    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.45);
+    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.62);
     final netColor = netValue < 0
         ? _netRed
         : netValue > 0
@@ -452,16 +457,16 @@ class _BorrowLendDashboard extends StatelessWidget {
                         Text(
                           s.borrowLendNet,
                           style: TextStyle(
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w700,
                             fontSize: 12,
-                            color: theme.colorScheme.onSurface.withValues(alpha: 0.75),
+                            color: theme.colorScheme.onSurface.withValues(alpha: 0.88),
                           ),
                         ),
                         const Spacer(),
                         Text(
                           net,
                           style: TextStyle(
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                             fontSize: 12,
                             color: netColor,
                           ),
@@ -517,7 +522,7 @@ class _BorrowLendSide extends StatelessWidget {
                     label,
                     style: TextStyle(
                       color: accent,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       fontSize: 12,
                     ),
                   ),
@@ -527,14 +532,18 @@ class _BorrowLendSide extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                       fontSize: 15,
-                      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.88),
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                   Text(
                     '$count txn${count == 1 ? '' : 's'}',
-                    style: TextStyle(fontSize: 11, color: muted),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: muted,
+                    ),
                   ),
                 ],
               ),
@@ -601,10 +610,14 @@ class _HandCoinIcon extends StatelessWidget {
           ),
           Positioned(
             bottom: -1,
-            child: Icon(
-              Icons.back_hand_rounded,
-              size: 30,
-              color: handColor,
+            child: Transform.flip(
+              // Borrow is the mirror of Lent (hand facing the other way).
+              flipX: borrowedStyle,
+              child: Icon(
+                Icons.back_hand_rounded,
+                size: 30,
+                color: handColor,
+              ),
             ),
           ),
         ],
@@ -644,6 +657,7 @@ class _UpcomingFeaturesCard extends StatelessWidget {
     'Auto-debit tracker',
     'Auto-pay alerts before 24 hours',
     'Active subscriptions',
+    'AI implementation for realistic personalised predictions and analysis',
   ];
 
   @override

@@ -9,6 +9,7 @@ import 'package:googleapis/drive/v3.dart' as drive;
 import '../config/google_oauth_config.dart';
 import '../models/backup_snapshot.dart';
 import 'backup_service.dart';
+import 'profile_service.dart';
 
 class DriveBackupResult {
   const DriveBackupResult.success({
@@ -138,12 +139,83 @@ class GoogleDriveBackupService {
     return files.first.id;
   }
 
+  Future<BackupSnapshot> _downloadSnapshot(
+    drive.DriveApi api,
+    String fileId,
+  ) async {
+    final media = await api.files.get(
+      fileId,
+      downloadOptions: drive.DownloadOptions.fullMedia,
+    ) as drive.Media;
+
+    final bytes = <int>[];
+    await for (final chunk in media.stream) {
+      bytes.addAll(chunk);
+    }
+    return BackupSnapshot.fromJsonString(utf8.decode(bytes));
+  }
+
+  /// If this device has an empty profile after reinstall, adopt name/email/DOB
+  /// from the Drive backup so Backup does not wipe those fields.
+  Future<bool> _adoptRemoteProfileIfNeeded(BackupSnapshot remote) async {
+    final local = ProfileService.instance;
+    if (!local.isUnset || remote.profile.isUnset) return false;
+
+    final dob = remote.profile.dateOfBirthMs == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(remote.profile.dateOfBirthMs!);
+    await local.restoreFromBackup(
+      name: remote.profile.name,
+      email: remote.profile.email,
+      dateOfBirth: dob,
+      setupComplete: remote.profile.setupComplete,
+    );
+    return true;
+  }
+
   Future<DriveBackupResult> backupNow() async {
     try {
-      final snapshot = BackupService.instance.buildSnapshot();
-      final json = snapshot.toJsonString();
       final api = await _driveApi();
       final existingId = await _findBackupFileId(api);
+
+      BackupSnapshot? remote;
+      var recoveredProfile = false;
+      if (existingId != null) {
+        try {
+          remote = await _downloadSnapshot(api, existingId);
+          recoveredProfile = await _adoptRemoteProfileIfNeeded(remote);
+        } catch (e, st) {
+          debugPrint('Could not read existing Drive backup: $e\n$st');
+        }
+      }
+
+      var snapshot = BackupService.instance.buildSnapshot();
+
+      // After reinstall, avoid wiping Drive transactions/budgets with empty local data.
+      if (remote != null) {
+        final keepRemoteTx = snapshot.transactions.isEmpty &&
+            remote.transactions.isNotEmpty;
+        final keepRemoteBudgets = snapshot.categoryBudgets.isEmpty &&
+            remote.categoryBudgets.isNotEmpty;
+        if (keepRemoteTx || keepRemoteBudgets) {
+          snapshot = BackupSnapshot(
+            schemaVersion: snapshot.schemaVersion,
+            exportedAt: snapshot.exportedAt,
+            appName: snapshot.appName,
+            transactions:
+                keepRemoteTx ? remote.transactions : snapshot.transactions,
+            profile: snapshot.profile,
+            categoryBudgets: keepRemoteBudgets
+                ? remote.categoryBudgets
+                : snapshot.categoryBudgets,
+            filters: snapshot.filters ?? remote.filters,
+            languageCode: snapshot.languageCode ?? remote.languageCode,
+            themeMode: snapshot.themeMode ?? remote.themeMode,
+          );
+        }
+      }
+
+      final json = snapshot.toJsonString();
       final media = drive.Media(
         Stream.value(utf8.encode(json)),
         utf8.encode(json).length,
@@ -167,9 +239,14 @@ class GoogleDriveBackupService {
 
       final email = _account?.email ?? '';
       await BackupService.instance.recordSuccessfulBackup(accountEmail: email);
+      final profileNote = recoveredProfile
+          ? ' Restored your name, email, and birthday from Drive.'
+          : '';
       return DriveBackupResult.success(
         message:
-            'Backup saved to your Google Drive (${snapshot.transactions.length} transactions)',
+            'Backup saved to your Google Drive '
+            '(${snapshot.transactions.length} transactions).'
+            '$profileNote',
         accountEmail: email,
         snapshot: snapshot,
       );
@@ -190,23 +267,17 @@ class GoogleDriveBackupService {
         );
       }
 
-      final media = await api.files.get(
-        fileId,
-        downloadOptions: drive.DownloadOptions.fullMedia,
-      ) as drive.Media;
-
-      final bytes = <int>[];
-      await for (final chunk in media.stream) {
-        bytes.addAll(chunk);
-      }
-      final raw = utf8.decode(bytes);
-      final snapshot = BackupSnapshot.fromJsonString(raw);
+      final snapshot = await _downloadSnapshot(api, fileId);
       await BackupService.instance.restoreSnapshot(snapshot);
 
       final email = _account?.email ?? '';
+      final profileName = snapshot.profile.name.trim().isEmpty
+          ? 'profile'
+          : snapshot.profile.name;
       return DriveBackupResult.success(
         message:
-            'Restored ${snapshot.transactions.length} transactions from Google Drive',
+            'Restored $profileName, email, birthday, and '
+            '${snapshot.transactions.length} transactions from Google Drive',
         accountEmail: email,
         snapshot: snapshot,
       );

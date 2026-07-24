@@ -92,6 +92,7 @@ class ReminderNotificationService {
     final body = [
       if (txn.merchant != null && txn.merchant!.isNotEmpty) txn.merchant!,
       '₹${txn.amount.toStringAsFixed(txn.amount.truncateToDouble() == txn.amount ? 0 : 2)}',
+      if (txn.category.isBorrowOrLend) 'Follow up on this ${txn.category.label.toLowerCase()}',
     ].join(' · ');
 
     final scheduled = _toTz(when);

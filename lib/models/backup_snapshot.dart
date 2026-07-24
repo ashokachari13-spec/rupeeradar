@@ -104,6 +104,12 @@ class BackupProfile {
   final int? dateOfBirthMs;
   final bool setupComplete;
 
+  /// Default / empty profile — typical right after a fresh install.
+  bool get isUnset =>
+      (name.trim().isEmpty || name == 'RupeeRadar User') &&
+      email.trim().isEmpty &&
+      dateOfBirthMs == null;
+
   Map<String, dynamic> toJson() => {
         'name': name,
         'email': email,

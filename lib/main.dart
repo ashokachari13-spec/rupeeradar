@@ -11,8 +11,10 @@ import 'services/app_lock_service.dart';
 import 'services/category_threshold_service.dart';
 import 'services/filter_preferences_service.dart';
 import 'services/locale_service.dart';
+import 'services/notification_preferences_service.dart';
 import 'services/profile_service.dart';
 import 'services/reminder_notification_service.dart';
+import 'services/report_notification_service.dart';
 import 'services/theme_service.dart';
 import 'widgets/rupeeradar_logo.dart';
 
@@ -25,7 +27,9 @@ void main() async {
   await LocaleService.instance.load();
   await ProfileService.instance.load();
   await AppLockService.instance.load();
+  await NotificationPreferencesService.instance.load();
   await ReminderNotificationService.instance.initialize();
+  await ReportNotificationService.instance.initialize();
   runApp(const RupeeRadarApp());
 }
 

@@ -13,6 +13,7 @@ import '../services/notification_service.dart';
 import '../services/profile_service.dart';
 import '../services/receipt_ingest_guard.dart';
 import '../services/reminder_notification_service.dart';
+import '../services/report_notification_service.dart';
 import '../services/share_intent_service.dart';
 import '../services/sms_service.dart';
 import '../services/locale_service.dart';
@@ -105,6 +106,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         await ReminderNotificationService.instance.scheduleForTransaction(txn);
       }
     }
+    await ReportNotificationService.instance.syncSchedules();
   }
 
   Future<void> _onIncomingSms(Transaction transaction) async {

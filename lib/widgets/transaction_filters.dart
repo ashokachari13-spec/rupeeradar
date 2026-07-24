@@ -20,23 +20,23 @@ class TransactionFiltersPanel extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: _FilterChip(
-                  label: _typeLabel(filters.typeFilter),
-                  onTap: () => _pickType(context, filters),
+                child: _TypeFilterDropdown(
+                  value: filters.typeFilter,
+                  onSelected: filters.setTypeFilter,
                 ),
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: _FilterChip(
-                  label: filters.sourceFilter?.label ?? 'All Sources',
-                  onTap: () => _pickSource(context, filters),
+                child: _SourceFilterDropdown(
+                  value: filters.sourceFilter,
+                  onSelected: filters.setSourceFilter,
                 ),
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: _FilterChip(
-                  label: filters.categoryFilter?.label ?? 'All Categories',
-                  onTap: () => _pickCategory(context, filters),
+                child: _CategoryFilterDropdown(
+                  value: filters.categoryFilter,
+                  onSelected: filters.setCategoryFilter,
                 ),
               ),
             ],
@@ -45,89 +45,131 @@ class TransactionFiltersPanel extends StatelessWidget {
       },
     );
   }
+}
 
-  String _typeLabel(TransactionTypeFilter filter) => switch (filter) {
-        TransactionTypeFilter.all => 'All Types',
-        TransactionTypeFilter.debit => 'Spent Only',
-        TransactionTypeFilter.credit => 'Received Only',
-      };
+String _typeLabel(TransactionTypeFilter filter) => switch (filter) {
+      TransactionTypeFilter.all => 'All Types',
+      TransactionTypeFilter.debit => 'Spent Only',
+      TransactionTypeFilter.credit => 'Received Only',
+    };
 
-  Future<void> _pickType(BuildContext context, FilterPreferencesService filters) async {
-    final picked = await showModalBottomSheet<TransactionTypeFilter>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: TransactionTypeFilter.values
-              .map(
-                (f) => ListTile(
-                  title: Text(_typeLabel(f)),
-                  onTap: () => Navigator.pop(ctx, f),
-                ),
-              )
-              .toList(),
-        ),
-      ),
+class _TypeFilterDropdown extends StatelessWidget {
+  const _TypeFilterDropdown({
+    required this.value,
+    required this.onSelected,
+  });
+
+  final TransactionTypeFilter value;
+  final ValueChanged<TransactionTypeFilter> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<TransactionTypeFilter>(
+      tooltip: 'Filter by type',
+      offset: const Offset(0, 40),
+      position: PopupMenuPosition.under,
+      onSelected: onSelected,
+      itemBuilder: (context) => [
+        for (final f in TransactionTypeFilter.values)
+          CheckedPopupMenuItem<TransactionTypeFilter>(
+            value: f,
+            checked: f == value,
+            child: Text(_typeLabel(f)),
+          ),
+      ],
+      child: _FilterField(label: _typeLabel(value)),
     );
-    if (picked != null) await filters.setTypeFilter(picked);
-  }
-
-  Future<void> _pickSource(BuildContext context, FilterPreferencesService filters) async {
-    final picked = await showModalBottomSheet<PaymentSource?>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: const Text('All Sources'),
-              onTap: () => Navigator.pop(ctx, null),
-            ),
-            ...PaymentSource.values.map(
-              (s) => ListTile(
-                leading: Icon(s.icon, color: s.color),
-                title: Text(s.label),
-                onTap: () => Navigator.pop(ctx, s),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    await filters.setSourceFilter(picked);
-  }
-
-  Future<void> _pickCategory(BuildContext context, FilterPreferencesService filters) async {
-    final picked = await showModalBottomSheet<ExpenseCategory?>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: const Text('All Categories'),
-              onTap: () => Navigator.pop(ctx, null),
-            ),
-            ...ExpenseCategory.values.map(
-              (c) => ListTile(
-                leading: Icon(c.icon, color: c.color),
-                title: Text(c.label),
-                onTap: () => Navigator.pop(ctx, c),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    await filters.setCategoryFilter(picked);
   }
 }
 
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({required this.label, required this.onTap});
+class _SourceFilterDropdown extends StatelessWidget {
+  const _SourceFilterDropdown({
+    required this.value,
+    required this.onSelected,
+  });
+
+  final PaymentSource? value;
+  final ValueChanged<PaymentSource?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<PaymentSource?>(
+      tooltip: 'Filter by source',
+      offset: const Offset(0, 40),
+      position: PopupMenuPosition.under,
+      constraints: const BoxConstraints(maxHeight: 320, minWidth: 200),
+      onSelected: onSelected,
+      itemBuilder: (context) => [
+        CheckedPopupMenuItem<PaymentSource?>(
+          value: null,
+          checked: value == null,
+          child: const Text('All Sources'),
+        ),
+        const PopupMenuDivider(),
+        for (final s in PaymentSource.values)
+          CheckedPopupMenuItem<PaymentSource?>(
+            value: s,
+            checked: s == value,
+            child: Row(
+              children: [
+                Icon(s.icon, size: 18, color: s.color),
+                const SizedBox(width: 10),
+                Expanded(child: Text(s.label)),
+              ],
+            ),
+          ),
+      ],
+      child: _FilterField(label: value?.label ?? 'All Sources'),
+    );
+  }
+}
+
+class _CategoryFilterDropdown extends StatelessWidget {
+  const _CategoryFilterDropdown({
+    required this.value,
+    required this.onSelected,
+  });
+
+  final ExpenseCategory? value;
+  final ValueChanged<ExpenseCategory?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<ExpenseCategory?>(
+      tooltip: 'Filter by category',
+      offset: const Offset(0, 40),
+      position: PopupMenuPosition.under,
+      constraints: const BoxConstraints(maxHeight: 320, minWidth: 200),
+      onSelected: onSelected,
+      itemBuilder: (context) => [
+        CheckedPopupMenuItem<ExpenseCategory?>(
+          value: null,
+          checked: value == null,
+          child: const Text('All Categories'),
+        ),
+        const PopupMenuDivider(),
+        for (final c in ExpenseCategory.values)
+          CheckedPopupMenuItem<ExpenseCategory?>(
+            value: c,
+            checked: c == value,
+            child: Row(
+              children: [
+                Icon(c.icon, size: 18, color: c.color),
+                const SizedBox(width: 10),
+                Expanded(child: Text(c.label)),
+              ],
+            ),
+          ),
+      ],
+      child: _FilterField(label: value?.label ?? 'All Categories'),
+    );
+  }
+}
+
+class _FilterField extends StatelessWidget {
+  const _FilterField({required this.label});
 
   final String label;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -135,26 +177,26 @@ class _FilterChip extends StatelessWidget {
     return Material(
       color: theme.colorScheme.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
               ),
-              Icon(Icons.arrow_drop_down, size: 18, color: theme.colorScheme.onSurface),
-            ],
-          ),
+            ),
+            Icon(
+              Icons.arrow_drop_down,
+              size: 18,
+              color: theme.colorScheme.onSurface,
+            ),
+          ],
         ),
       ),
     );

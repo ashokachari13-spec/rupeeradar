@@ -102,22 +102,17 @@ class S {
       );
   String get openSettings => _t(lang, 'Open Settings', 'సెట్టింగ్స్ తెరవండి', 'ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆಯಿರಿ', 'அமைப்புகளை திற', 'സെറ്റിംഗ്സ് തുറക്കുക', 'सेटिंग्स खोलें', 'सेटिंग्ज उघडा');
 
-  // Period filters
+  // Period filters (chip labels)
   String periodShort(PeriodFilter f) => switch (f) {
         PeriodFilter.today => _t(lang, 'Today', 'ఈరోజు', 'ಇಂದು', 'இன்று', 'ഇന്ന്', 'आज', 'आज'),
-        PeriodFilter.week => _t(lang, 'Week', 'వారం', 'ವಾರ', 'வாரம்', 'ആഴ്ച', 'सप्ताह', 'आठवडा'),
-        PeriodFilter.month => _t(lang, 'Month', 'నెల', 'ತಿಂಗಳು', 'மாதம்', 'മാസം', 'महीना', 'महिना'),
-        PeriodFilter.quarter => _t(lang, 'Quarter', 'క్వార్టర్', 'ತ್ರೈಮಾಸಿಕ', 'காலாண்டு', 'ത്രൈമാസം', 'तिमाही', 'तिमाही'),
-        PeriodFilter.year => _t(lang, 'Year', 'సంవత్సరం', 'ವರ್ಷ', 'ஆண்டு', 'വർഷം', 'वर्ष', 'वर्ष'),
-      };
-
-  String periodLabel(PeriodFilter f) => switch (f) {
-        PeriodFilter.today => periodShort(f),
         PeriodFilter.week => _t(lang, 'This Week', 'ఈ వారం', 'ಈ ವಾರ', 'இந்த வாரம்', 'ഈ ആഴ്ച', 'इस सप्ताह', 'या आठवड्यात'),
         PeriodFilter.month => _t(lang, 'This Month', 'ఈ నెల', 'ಈ ತಿಂಗಳು', 'இந்த மாதம்', 'ഈ മാസം', 'इस महीने', 'या महिन्यात'),
         PeriodFilter.quarter => _t(lang, 'This Quarter', 'ఈ క్వార్టర్', 'ಈ ತ್ರೈಮಾಸಿಕ', 'இந்த காலாண்டு', 'ഈ ത്രൈമാസം', 'इस तिमाही', 'या तिमाहीत'),
+        PeriodFilter.sixMonths => '6 Months',
         PeriodFilter.year => _t(lang, 'This Year', 'ఈ సంవత్సరం', 'ಈ ವರ್ಷ', 'இந்த ஆண்டு', 'ഈ വർഷം', 'इस वर्ष', 'या वर्षी'),
       };
+
+  String periodLabel(PeriodFilter f) => periodShort(f);
 
   String trendLabel(PeriodFilter f) => _t(
         lang,

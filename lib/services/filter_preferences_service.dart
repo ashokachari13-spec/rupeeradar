@@ -130,6 +130,7 @@ class FilterPreferencesService extends ChangeNotifier {
     for (final period in [
       PeriodFilter.month,
       PeriodFilter.quarter,
+      PeriodFilter.sixMonths,
       PeriodFilter.year,
     ]) {
       if (PeriodFilterHelper.isWithinPeriod(transaction.timestamp, period)) {
