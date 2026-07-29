@@ -161,7 +161,8 @@ class TransactionParser {
 
   static Transaction enrich(Transaction transaction) {
     final preserveReceiptFields = transaction.captureChannel == CaptureChannel.receipt;
-    final type = preserveReceiptFields
+    final preserveManual = transaction.isManual;
+    final type = preserveManual || preserveReceiptFields
         ? transaction.type
         : TransactionTypeClassifier.classify(
             transaction.rawText,
@@ -169,7 +170,7 @@ class TransactionParser {
             merchant: transaction.merchant,
             sender: transaction.sender,
           );
-    final paymentSource = transaction.isManual || preserveReceiptFields
+    final paymentSource = preserveManual || preserveReceiptFields
         ? transaction.paymentSource
         : detectPaymentSource(
             text: transaction.rawText,
@@ -180,7 +181,7 @@ class TransactionParser {
 
     // Manual + receipt categories are user/parser-chosen — do not overwrite
     // (receipt OCR rarely contains "borrow"/"lend", so re-detect would drop them).
-    final category = transaction.isManual || preserveReceiptFields
+    final category = preserveManual || preserveReceiptFields
         ? transaction.category
         : detectCategory(
             transaction.rawText,

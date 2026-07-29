@@ -6,7 +6,7 @@ import 'package:expense_intelligence/models/payment_source.dart';
 import 'package:expense_intelligence/models/transaction.dart';
 
 void main() {
-  test('BackupSnapshot round-trips JSON including transactions', () {
+  test('BackupSnapshot round-trips profile name, email, and birthday', () {
     final snapshot = BackupSnapshot(
       schemaVersion: BackupSnapshot.currentSchemaVersion,
       exportedAt: DateTime(2026, 7, 11, 12, 0),
@@ -22,13 +22,13 @@ void main() {
           paymentSource: PaymentSource.paytm,
           category: ExpenseCategory.transport,
           timestamp: DateTime(2025, 10, 14, 14, 6),
-          transactionUid: '692243831005',
+          transactionUid: 'REF243831005',
         ),
       ],
       profile: const BackupProfile(
         name: 'Ashok',
         email: 'ashok@example.com',
-        dateOfBirthMs: null,
+        dateOfBirthMs: 694224000000,
         setupComplete: true,
       ),
       categoryBudgets: const [],
@@ -37,9 +37,23 @@ void main() {
     final restored = BackupSnapshot.fromJsonString(snapshot.toJsonString());
     expect(restored.transactions, hasLength(1));
     expect(restored.transactions.first.amount, 2413.95);
-    expect(restored.transactions.first.transactionUid, '692243831005');
+    expect(restored.transactions.first.transactionUid, 'REF243831005');
     expect(restored.profile.name, 'Ashok');
+    expect(restored.profile.email, 'ashok@example.com');
+    expect(restored.profile.dateOfBirthMs, 694224000000);
+    expect(restored.profile.isUnset, isFalse);
     expect(restored.appName, 'RupeeRadar');
+  });
+
+  test('BackupProfile.isUnset detects default empty profile', () {
+    expect(
+      const BackupProfile(name: 'RupeeRadar User', email: '').isUnset,
+      isTrue,
+    );
+    expect(
+      const BackupProfile(name: 'Ashok', email: '', dateOfBirthMs: 1).isUnset,
+      isFalse,
+    );
   });
 
   test('BackupSnapshot rejects foreign app files', () {

@@ -4,11 +4,11 @@ import 'package:flutter/animation.dart';
 class ChartAnimations {
   ChartAnimations._();
 
-  /// Fast chart grow animation for bar/pie charts.
-  static const duration = Duration(milliseconds: 160);
+  /// Visible grow / draw animation (same feel as Total Spent / Received).
+  static const duration = Duration(milliseconds: 1100);
 
-  /// Slower arrow slide so the motion is visible.
-  static const arrowDuration = Duration(milliseconds: 750);
+  /// Alias kept for older call sites.
+  static const arrowDuration = duration;
 
   static const curve = Curves.easeOutCubic;
 }

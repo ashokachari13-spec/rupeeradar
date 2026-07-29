@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../constants/borrow_lend_reminder.dart';
 import '../models/add_result.dart';
 import '../models/expense_category.dart';
 import '../models/payment_source.dart';
@@ -16,6 +17,7 @@ import 'deduplication_service.dart';
 import 'recurring_detector.dart';
 import 'receipt_ingest_guard.dart';
 import 'receipt_uid_extractor.dart';
+import 'reminder_notification_service.dart';
 import 'transaction_detector.dart';
 import 'transaction_parser.dart';
 
@@ -97,6 +99,46 @@ class TransactionRepository extends ChangeNotifier {
       filtered(period: period, typeFilter: TransactionTypeFilter.credit, reference: reference)
           .fold(0.0, (sum, t) => sum + t.amount);
 
+  /// Day-level totals for heatmaps / rankings (date at midnight).
+  Map<DateTime, double> dailyAmountMap({
+    required TransactionTypeFilter typeFilter,
+    DateTime? from,
+    DateTime? to,
+    PeriodFilter? period,
+    DateTime? reference,
+  }) {
+    final map = <DateTime, double>{};
+    for (final t in filtered(
+      period: period,
+      typeFilter: typeFilter,
+      reference: reference,
+    )) {
+      if (from != null && t.timestamp.isBefore(from)) continue;
+      if (to != null && t.timestamp.isAfter(to)) continue;
+      final day = DateTime(t.timestamp.year, t.timestamp.month, t.timestamp.day);
+      map[day] = (map[day] ?? 0) + t.amount;
+    }
+    return map;
+  }
+
+  List<({DateTime day, double amount})> topDaysByAmount({
+    required TransactionTypeFilter typeFilter,
+    int limit = 10,
+    PeriodFilter? period,
+    DateTime? reference,
+  }) {
+    final map = dailyAmountMap(
+      typeFilter: typeFilter,
+      period: period,
+      reference: reference,
+    );
+    final ranked = map.entries
+        .map((e) => (day: e.key, amount: e.value))
+        .toList()
+      ..sort((a, b) => b.amount.compareTo(a.amount));
+    return ranked.take(limit).toList();
+  }
+
   double categorySpent({
     required ExpenseCategory category,
     PeriodFilter? period,
@@ -145,7 +187,12 @@ class TransactionRepository extends ChangeNotifier {
     }
 
     return totals.values.toList()
-      ..sort((a, b) => b.spent.compareTo(a.spent));
+      ..sort((a, b) {
+        if (typeFilter == TransactionTypeFilter.credit) {
+          return b.creditTotal.compareTo(a.creditTotal);
+        }
+        return b.spent.compareTo(a.spent);
+      });
   }
 
   ExpenseCategory? topSpendingCategory({PeriodFilter? period, DateTime? reference}) {
@@ -226,6 +273,7 @@ class TransactionRepository extends ChangeNotifier {
           start,
           7,
           labelFor: (date) => DateFormat('d MMM').format(date),
+          detailLabelFor: (date) => DateFormat('EEE, d MMM yyyy').format(date),
         );
       case PeriodFilter.month:
         final days = DateTime(start.year, start.month + 1, 0).day;
@@ -234,15 +282,15 @@ class TransactionRepository extends ChangeNotifier {
           start,
           days,
           labelFor: (date) => '${date.day}',
+          detailLabelFor: (date) => DateFormat('EEE, d MMM yyyy').format(date),
         );
       case PeriodFilter.quarter:
-        final days = end.difference(start).inDays + 1;
-        return _dailyChart(
-          txs,
-          start,
-          days,
-          labelFor: (date) => DateFormat('d MMM').format(date),
-        );
+        return _weeklyChart(txs, start, end);
+      case PeriodFilter.sixMonths:
+        final monthStart = DateTime(start.year, start.month, 1);
+        final months =
+            (end.year - monthStart.year) * 12 + (end.month - monthStart.month) + 1;
+        return _rollingMonthlyChart(txs, monthStart, months: months);
       case PeriodFilter.year:
         return _monthlyChart(txs, start.year);
     }
@@ -264,9 +312,13 @@ class TransactionRepository extends ChangeNotifier {
         buckets[slot] = (debit: buckets[slot].debit, credit: buckets[slot].credit + tx.amount);
       }
     }
+    final today = DateTime.now();
     return List.generate(12, (i) {
+      final hour = i * 2;
+      final at = DateTime(today.year, today.month, today.day, hour);
       return ChartPoint(
-        label: '${i * 2}h',
+        label: DateFormat('h a').format(at),
+        detailLabel: DateFormat('h:mm a').format(at),
         debitTotal: buckets[i].debit,
         creditTotal: buckets[i].credit,
         index: i.toDouble(),
@@ -279,6 +331,7 @@ class TransactionRepository extends ChangeNotifier {
     DateTime start,
     int days, {
     required String Function(DateTime date) labelFor,
+    String Function(DateTime date)? detailLabelFor,
   }) {
     final buckets = List.generate(days, (_) => (debit: 0.0, credit: 0.0));
     for (final tx in txs) {
@@ -294,6 +347,43 @@ class TransactionRepository extends ChangeNotifier {
       final date = start.add(Duration(days: i));
       return ChartPoint(
         label: labelFor(date),
+        detailLabel: detailLabelFor?.call(date),
+        debitTotal: buckets[i].debit,
+        creditTotal: buckets[i].credit,
+        index: i.toDouble(),
+      );
+    });
+  }
+
+  List<ChartPoint> _weeklyChart(
+    Iterable<Transaction> txs,
+    DateTime start,
+    DateTime end,
+  ) {
+    final dayCount = end.difference(start).inDays + 1;
+    final weekCount = (dayCount / 7).ceil().clamp(1, 100);
+    final buckets = List.generate(weekCount, (_) => (debit: 0.0, credit: 0.0));
+
+    for (final tx in txs) {
+      final index = tx.timestamp.difference(start).inDays ~/ 7;
+      if (index < 0 || index >= weekCount) continue;
+      if (tx.isDebit) {
+        buckets[index] =
+            (debit: buckets[index].debit + tx.amount, credit: buckets[index].credit);
+      } else {
+        buckets[index] =
+            (debit: buckets[index].debit, credit: buckets[index].credit + tx.amount);
+      }
+    }
+
+    return List.generate(weekCount, (i) {
+      final weekStart = start.add(Duration(days: i * 7));
+      final weekEndCandidate = weekStart.add(const Duration(days: 6));
+      final weekEnd = weekEndCandidate.isAfter(end) ? end : weekEndCandidate;
+      return ChartPoint(
+        label: DateFormat('d MMM').format(weekStart),
+        detailLabel:
+            '${DateFormat('d MMM').format(weekStart)} – ${DateFormat('d MMM yyyy').format(weekEnd)}',
         debitTotal: buckets[i].debit,
         creditTotal: buckets[i].credit,
         index: i.toDouble(),
@@ -315,6 +405,37 @@ class TransactionRepository extends ChangeNotifier {
     return List.generate(12, (i) {
       return ChartPoint(
         label: DateFormat('MMM').format(DateTime(year, i + 1)),
+        detailLabel: DateFormat('MMM yyyy').format(DateTime(year, i + 1)),
+        debitTotal: buckets[i].debit,
+        creditTotal: buckets[i].credit,
+        index: i.toDouble(),
+      );
+    });
+  }
+
+  List<ChartPoint> _rollingMonthlyChart(
+    Iterable<Transaction> txs,
+    DateTime start, {
+    required int months,
+  }) {
+    final buckets = List.generate(months, (_) => (debit: 0.0, credit: 0.0));
+    for (final tx in txs) {
+      final index =
+          (tx.timestamp.year - start.year) * 12 + (tx.timestamp.month - start.month);
+      if (index < 0 || index >= months) continue;
+      if (tx.isDebit) {
+        buckets[index] =
+            (debit: buckets[index].debit + tx.amount, credit: buckets[index].credit);
+      } else {
+        buckets[index] =
+            (debit: buckets[index].debit, credit: buckets[index].credit + tx.amount);
+      }
+    }
+    return List.generate(months, (i) {
+      final date = DateTime(start.year, start.month + i, 1);
+      return ChartPoint(
+        label: DateFormat('MMM').format(date),
+        detailLabel: DateFormat('MMM yyyy').format(date),
         debitTotal: buckets[i].debit,
         creditTotal: buckets[i].credit,
         index: i.toDouble(),
@@ -428,7 +549,8 @@ class TransactionRepository extends ChangeNotifier {
 
   Future<AddResult> _addUnlocked(Transaction transaction) async {
     final installTime = await _installService.getInstallTime();
-    if (transaction.timestamp.isBefore(installTime)) {
+    // Manual entries are user-authored — never reject for being before install time.
+    if (!transaction.isManual && transaction.timestamp.isBefore(installTime)) {
       return const AddResult.duplicate(DuplicateReason.general);
     }
 
@@ -470,13 +592,31 @@ class TransactionRepository extends ChangeNotifier {
       return const AddResult.duplicate(DuplicateReason.general);
     }
 
-    _transactions.add(classified);
+    final toSave = _withDefaultBorrowLendReminder(classified);
+    _transactions.add(toSave);
     await _persist();
     _notify();
-    return AddResult.added(classified);
+    await _syncReminder(toSave);
+    return AddResult.added(toSave);
   }
 
-  Future<Transaction?> addManual({
+  /// Auto-schedules a borrow/lend reminder when none was set by the user.
+  Transaction _withDefaultBorrowLendReminder(Transaction txn) {
+    if (!txn.category.isBorrowOrLend || txn.reminderAt != null) return txn;
+    return txn.copyWith(
+      reminderAt: DateTime.now().add(BorrowLendReminderConfig.delay),
+    );
+  }
+
+  Future<void> _syncReminder(Transaction txn) async {
+    try {
+      await ReminderNotificationService.instance.scheduleForTransaction(txn);
+    } catch (e, st) {
+      debugPrint('Reminder sync failed: $e\n$st');
+    }
+  }
+
+  Future<AddResult> addManual({
     required double amount,
     required TransactionType type,
     required PaymentSource paymentSource,
@@ -489,6 +629,16 @@ class TransactionRepository extends ChangeNotifier {
         ? 'Manual ${type.name}: $note'
         : 'Manual ${type.name} via ${paymentSource.label}';
 
+    // Keep wall-clock time for "today" so the entry isn't older than install time
+    // on first-run days; past calendar dates stay at noon.
+    final now = DateTime.now();
+    final isToday = timestamp.year == now.year &&
+        timestamp.month == now.month &&
+        timestamp.day == now.day;
+    final effectiveTimestamp = isToday
+        ? now
+        : DateTime(timestamp.year, timestamp.month, timestamp.day, 12);
+
     return add(
       Transaction(
         id: Transaction.generateId(),
@@ -499,11 +649,11 @@ class TransactionRepository extends ChangeNotifier {
         captureChannel: CaptureChannel.manual,
         paymentSource: paymentSource,
         category: category,
-        timestamp: timestamp,
-        capturedAt: DateTime.now(),
+        timestamp: effectiveTimestamp,
+        capturedAt: now,
         isManual: true,
       ),
-    ).then((r) => r.transaction);
+    );
   }
 
   Future<List<AddResult>> ingestFromSms(List<SmsMessage> messages) async {
@@ -584,12 +734,16 @@ class TransactionRepository extends ChangeNotifier {
     _transactions[index] = updated;
     await _persist();
     _notify();
+    await _syncReminder(updated);
   }
 
   Future<void> deleteTransaction(String id) async {
     _transactions.removeWhere((t) => t.id == id);
     await _persist();
     _notify();
+    try {
+      await ReminderNotificationService.instance.cancelForTransaction(id);
+    } catch (_) {}
   }
 
   Future<void> deleteTransactions(Iterable<String> ids) async {
@@ -598,6 +752,11 @@ class TransactionRepository extends ChangeNotifier {
     _transactions.removeWhere((t) => idSet.contains(t.id));
     await _persist();
     _notify();
+    for (final id in idSet) {
+      try {
+        await ReminderNotificationService.instance.cancelForTransaction(id);
+      } catch (_) {}
+    }
   }
 
   Future<void> toggleImportant(String id) async {

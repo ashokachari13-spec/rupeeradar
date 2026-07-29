@@ -1,6 +1,6 @@
 import 'expense_category.dart';
 
-enum PeriodFilter { today, week, month, quarter, year }
+enum PeriodFilter { today, week, month, quarter, sixMonths, year }
 
 enum ChartGranularity { day, week, month, quarter, year }
 
@@ -18,6 +18,9 @@ class PeriodFilterHelper {
       case PeriodFilter.quarter:
         final quarterMonth = ((now.month - 1) ~/ 3) * 3 + 1;
         return DateTime(now.year, quarterMonth, 1);
+      case PeriodFilter.sixMonths:
+        // Rolling window: last 6 months from today (same calendar day).
+        return DateTime(now.year, now.month - 6, now.day);
       case PeriodFilter.year:
         return DateTime(now.year, 1, 1);
     }
@@ -36,6 +39,8 @@ class PeriodFilterHelper {
       case PeriodFilter.quarter:
         final start = rangeStart(filter, now);
         return DateTime(start.year, start.month + 3, 0, 23, 59, 59, 999);
+      case PeriodFilter.sixMonths:
+        return DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
       case PeriodFilter.year:
         return DateTime(now.year, 12, 31, 23, 59, 59, 999);
     }
@@ -55,6 +60,9 @@ class PeriodFilterHelper {
       case PeriodFilter.quarter:
         final start = rangeStart(filter, now);
         return DateTime(start.year, start.month - 3, 1);
+      case PeriodFilter.sixMonths:
+        final start = rangeStart(filter, now);
+        return DateTime(start.year, start.month - 6, start.day);
       case PeriodFilter.year:
         return DateTime(now.year - 1, 1, 1);
     }
@@ -85,25 +93,14 @@ class PeriodFilterHelper {
         return 'This Month';
       case PeriodFilter.quarter:
         return 'This Quarter';
+      case PeriodFilter.sixMonths:
+        return '6 Months';
       case PeriodFilter.year:
         return 'This Year';
     }
   }
 
-  static String shortLabel(PeriodFilter filter) {
-    switch (filter) {
-      case PeriodFilter.today:
-        return 'Today';
-      case PeriodFilter.week:
-        return 'Week';
-      case PeriodFilter.month:
-        return 'Month';
-      case PeriodFilter.quarter:
-        return 'Quarter';
-      case PeriodFilter.year:
-        return 'Year';
-    }
-  }
+  static String shortLabel(PeriodFilter filter) => label(filter);
 
   static String trendLabel(PeriodFilter filter) => '${label(filter)} trend';
 
@@ -115,6 +112,8 @@ class PeriodFilterHelper {
         return ChartGranularity.day;
       case PeriodFilter.quarter:
         return ChartGranularity.week;
+      case PeriodFilter.sixMonths:
+        return ChartGranularity.month;
       case PeriodFilter.year:
         return ChartGranularity.month;
     }
@@ -142,12 +141,18 @@ class ChartPoint {
     required this.debitTotal,
     required this.creditTotal,
     required this.index,
+    this.detailLabel,
   });
 
+  /// Short label for the X-axis.
   final String label;
+  /// Exact date/hour shown in the touch readout (falls back to [label]).
+  final String? detailLabel;
   final double debitTotal;
   final double creditTotal;
   final double index;
+
+  String get readoutLabel => detailLabel ?? label;
 }
 
 class ComparisonStats {

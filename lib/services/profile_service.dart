@@ -20,6 +20,12 @@ class ProfileService extends ChangeNotifier {
   DateTime? get dateOfBirth => _dateOfBirth;
   bool get isSetupComplete => _setupComplete;
 
+  /// True when local profile has no real user details (typical after reinstall).
+  bool get isUnset =>
+      (_name.trim().isEmpty || _name == 'RupeeRadar User') &&
+      _email.trim().isEmpty &&
+      _dateOfBirth == null;
+
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     _name = prefs.getString(_nameKey) ?? _name;

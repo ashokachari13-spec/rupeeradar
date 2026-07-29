@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/category_budget_entry.dart';
@@ -39,6 +39,7 @@ class CategoryThresholdService extends ChangeNotifier {
       _entries
         ..clear()
         ..addAll(list.map((e) => CategoryBudgetEntry.fromJson(e as Map<String, dynamic>)));
+      await _ensureColorsAssigned();
     }
 
     final seeded = prefs.getBool(_seededKey) ?? false;
@@ -54,14 +55,29 @@ class CategoryThresholdService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _ensureColorsAssigned() async {
+    var changed = false;
+    for (var i = 0; i < _entries.length; i++) {
+      final e = _entries[i];
+      if (e.colorValue != null) continue;
+      _entries[i] = e.copyWith(
+        colorValue: CategoryBudgetEntry.defaultColorForIndex(i).toARGB32(),
+      );
+      changed = true;
+    }
+    if (changed) await _persist();
+  }
+
   Future<void> _seedDefaultCategories() async {
-    for (final (category, budget) in _defaultCategories) {
+    for (var i = 0; i < _defaultCategories.length; i++) {
+      final (category, budget) = _defaultCategories[i];
       _entries.add(
         CategoryBudgetEntry(
           id: 'default_${category.name}',
           name: category.label,
           budget: budget,
           linkedCategory: category,
+          colorValue: CategoryBudgetEntry.defaultColorForIndex(i).toARGB32(),
         ),
       );
     }
@@ -72,13 +88,17 @@ class CategoryThresholdService extends ChangeNotifier {
     required String name,
     required double budget,
     ExpenseCategory? linkedCategory,
+    Color? color,
   }) async {
+    final index = _entries.length;
     _entries.add(
       CategoryBudgetEntry(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         name: name.trim(),
         budget: budget,
         linkedCategory: linkedCategory,
+        colorValue: (color ?? CategoryBudgetEntry.defaultColorForIndex(index))
+            .toARGB32(),
       ),
     );
     await _persist();
@@ -96,6 +116,7 @@ class CategoryThresholdService extends ChangeNotifier {
     required String name,
     required double budget,
     ExpenseCategory? linkedCategory,
+    Color? color,
   }) async {
     final index = _entries.indexWhere((e) => e.id == id);
     if (index < 0) return;
@@ -106,6 +127,7 @@ class CategoryThresholdService extends ChangeNotifier {
       name: name.trim(),
       budget: budget,
       linkedCategory: linkedCategory ?? existing.linkedCategory,
+      colorValue: color?.toARGB32() ?? existing.colorValue,
     );
     await _persist();
     notifyListeners();
@@ -164,6 +186,7 @@ class CategoryThresholdService extends ChangeNotifier {
     _entries
       ..clear()
       ..addAll(entries);
+    await _ensureColorsAssigned();
     _alertedKeys.clear();
     await _persist();
     await _persistAlerts();

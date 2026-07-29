@@ -46,6 +46,9 @@ dependencies:
   http: ^1.4.0
   flutter_local_notifications: ^18.0.1
   timezone: ^0.10.0
+  url_launcher: ^6.3.2
+  image_picker: ^1.2.3
+  share_plus: ^13.3.0
 
 dev_dependencies:
   flutter_test:
@@ -80,6 +83,7 @@ flutter:
 
   assets:
     - assets/images/rupeeradar_logo.png
+    - assets/images/guide/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

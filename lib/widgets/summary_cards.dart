@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../services/transaction_repository.dart';
-import '../constants/chart_animations.dart';
 
 class SummaryCards extends StatelessWidget {
   const SummaryCards({
@@ -30,12 +29,11 @@ class SummaryCards extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: _SummaryTile(
+            child: _SummaryBox(
               label: s.spent,
               amount: spent,
               color: debitColor,
-              icon: Icons.arrow_upward,
-              animateUp: true,
+              icon: Icons.arrow_upward_rounded,
               selected: selectedFilter == TransactionTypeFilter.debit,
               onTap: () => onFilterChanged(
                 selectedFilter == TransactionTypeFilter.debit
@@ -44,14 +42,13 @@ class SummaryCards extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
-            child: _SummaryTile(
+            child: _SummaryBox(
               label: s.received,
               amount: received,
               color: creditColor,
-              icon: Icons.arrow_downward,
-              animateUp: false,
+              icon: Icons.arrow_downward_rounded,
               selected: selectedFilter == TransactionTypeFilter.credit,
               onTap: () => onFilterChanged(
                 selectedFilter == TransactionTypeFilter.credit
@@ -66,145 +63,90 @@ class SummaryCards extends StatelessWidget {
   }
 }
 
-/// Matches Borrow/Lend tile layout; keeps Spent/Received brand colors.
-class _SummaryTile extends StatelessWidget {
-  const _SummaryTile({
+class _SummaryBox extends StatelessWidget {
+  const _SummaryBox({
     required this.label,
     required this.amount,
     required this.color,
     required this.icon,
-    required this.onTap,
     required this.selected,
-    required this.animateUp,
+    required this.onTap,
   });
 
   final String label;
   final String amount;
   final Color color;
   final IconData icon;
-  final VoidCallback onTap;
   final bool selected;
-  final bool animateUp;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scaffoldBg = theme.scaffoldBackgroundColor;
+    final amountColor = theme.colorScheme.onSurface;
+
     return Material(
-      color: selected ? color.withValues(alpha: 0.16) : color.withValues(alpha: 0.08),
-      borderRadius: BorderRadius.circular(12),
+      color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(10, 12, 12, 12),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            color: selected ? color.withValues(alpha: 0.10) : scaffoldBg,
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected ? color : color.withValues(alpha: 0.25),
-              width: selected ? 1.5 : 1,
+              color: selected
+                  ? color.withValues(alpha: 0.55)
+                  : color.withValues(alpha: 0.28),
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Row(
-                children: [
-                  _AnimatedArrowIcon(icon: icon, color: color, animateUp: animateUp),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: scaffoldBg,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: color, width: 1.5),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, size: 14, color: color),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
                       label,
                       style: TextStyle(
-                        fontWeight: FontWeight.w600,
                         color: color,
+                        fontWeight: FontWeight.w700,
                         fontSize: 13,
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                amount,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: color,
+                    const SizedBox(height: 2),
+                    Text(
+                      amount,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: amountColor,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
         ),
       ),
-    );
-  }
-}
-
-class _AnimatedArrowIcon extends StatefulWidget {
-  const _AnimatedArrowIcon({
-    required this.icon,
-    required this.color,
-    required this.animateUp,
-  });
-
-  final IconData icon;
-  final Color color;
-  final bool animateUp;
-
-  @override
-  State<_AnimatedArrowIcon> createState() => _AnimatedArrowIconState();
-}
-
-class _AnimatedArrowIconState extends State<_AnimatedArrowIcon>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _offset;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: ChartAnimations.arrowDuration,
-    );
-
-    final begin = widget.animateUp ? 8.0 : -8.0;
-    _offset = Tween<double>(begin: begin, end: 0).animate(
-      CurvedAnimation(parent: _controller, curve: ChartAnimations.curve),
-    );
-    _controller.forward();
-  }
-
-  @override
-  void didUpdateWidget(_AnimatedArrowIcon oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.animateUp != widget.animateUp) {
-      final begin = widget.animateUp ? 8.0 : -8.0;
-      _offset = Tween<double>(begin: begin, end: 0).animate(
-        CurvedAnimation(parent: _controller, curve: ChartAnimations.curve),
-      );
-      _controller.forward(from: 0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _offset,
-      builder: (context, child) {
-        return Transform.translate(
-          offset: Offset(0, _offset.value),
-          child: child,
-        );
-      },
-      child: Icon(widget.icon, color: widget.color, size: 18),
     );
   }
 }

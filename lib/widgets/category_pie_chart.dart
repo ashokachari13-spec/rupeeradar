@@ -55,6 +55,25 @@ class _CategoryPieChartState extends State<CategoryPieChart>
   }
 
   @override
+  void didUpdateWidget(covariant CategoryPieChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_sameCategories(oldWidget.categories, widget.categories)) {
+      _controller.forward(from: 0);
+    }
+  }
+
+  bool _sameCategories(List<CategoryTotals> a, List<CategoryTotals> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].category != b[i].category || a[i].spent != b[i].spent) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     super.dispose();
