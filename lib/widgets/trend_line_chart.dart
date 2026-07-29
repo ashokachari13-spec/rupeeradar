@@ -410,7 +410,7 @@ class _TrendLineChartState extends State<TrendLineChart>
           ),
           child: touched == null
               ? Text(
-                  'Hold on the chart to see amounts here',
+                  '👉 Hold on the chart to see amounts here',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,

@@ -3,7 +3,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 enum ReportDeliveryChannel { inApp, email }
 
-/// User preferences for spending report notifications.
+enum ReportCadence { off, weekly, monthly, quarterly }
+
+/// User preferences for sending report notifications.
 class NotificationPreferencesService extends ChangeNotifier {
   NotificationPreferencesService._();
   static final NotificationPreferencesService instance =
@@ -26,6 +28,13 @@ class NotificationPreferencesService extends ChangeNotifier {
 
   bool get anyReportEnabled =>
       _weeklyReport || _monthlyReport || _quarterlyReport;
+
+  ReportCadence get cadence {
+    if (_weeklyReport) return ReportCadence.weekly;
+    if (_monthlyReport) return ReportCadence.monthly;
+    if (_quarterlyReport) return ReportCadence.quarterly;
+    return ReportCadence.off;
+  }
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -57,6 +66,17 @@ class NotificationPreferencesService extends ChangeNotifier {
     _quarterlyReport = value;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_quarterlyKey, value);
+    notifyListeners();
+  }
+
+  Future<void> setCadence(ReportCadence value) async {
+    _weeklyReport = value == ReportCadence.weekly;
+    _monthlyReport = value == ReportCadence.monthly;
+    _quarterlyReport = value == ReportCadence.quarterly;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_weeklyKey, _weeklyReport);
+    await prefs.setBool(_monthlyKey, _monthlyReport);
+    await prefs.setBool(_quarterlyKey, _quarterlyReport);
     notifyListeners();
   }
 

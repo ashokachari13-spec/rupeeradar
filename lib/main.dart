@@ -16,6 +16,7 @@ import 'services/profile_service.dart';
 import 'services/reminder_notification_service.dart';
 import 'services/report_notification_service.dart';
 import 'services/theme_service.dart';
+import 'services/user_guide_service.dart';
 import 'widgets/rupeeradar_logo.dart';
 
 void main() async {
@@ -28,6 +29,7 @@ void main() async {
   await ProfileService.instance.load();
   await AppLockService.instance.load();
   await NotificationPreferencesService.instance.load();
+  await UserGuideService.instance.load();
   await ReminderNotificationService.instance.initialize();
   await ReportNotificationService.instance.initialize();
   runApp(const RupeeRadarApp());

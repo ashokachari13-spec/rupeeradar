@@ -83,6 +83,7 @@ flutter:
 
   assets:
     - assets/images/rupeeradar_logo.png
+    - assets/images/guide/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

@@ -5,7 +5,7 @@ class ChartAnimations {
   ChartAnimations._();
 
   /// Visible grow / draw animation (same feel as Total Spent / Received).
-  static const duration = Duration(milliseconds: 750);
+  static const duration = Duration(milliseconds: 1100);
 
   /// Alias kept for older call sites.
   static const arrowDuration = duration;

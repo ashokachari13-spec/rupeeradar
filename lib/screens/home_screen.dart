@@ -572,9 +572,11 @@ class _HandCoinIcon extends StatelessWidget {
     const rupeeColor = Color(0xFF3D3A45);
     final handColor = Color.lerp(accent, onSurface, 0.15)!;
 
+    // Borrow: coin sits clearly above the open hand (no overlap).
+    // Lend: tighter stack matching the original mock.
     return SizedBox(
       width: 48,
-      height: 52,
+      height: borrowedStyle ? 62 : 52,
       child: Stack(
         clipBehavior: Clip.none,
         alignment: Alignment.center,
@@ -582,13 +584,15 @@ class _HandCoinIcon extends StatelessWidget {
           Positioned(
             top: 0,
             child: Icon(
-              borrowedStyle ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
+              borrowedStyle
+                  ? Icons.arrow_downward_rounded
+                  : Icons.arrow_upward_rounded,
               size: 14,
               color: accent,
             ),
           ),
           Positioned(
-            top: 12,
+            top: borrowedStyle ? 12 : 12,
             child: Container(
               width: 20,
               height: 20,
@@ -609,13 +613,13 @@ class _HandCoinIcon extends StatelessWidget {
             ),
           ),
           Positioned(
-            bottom: -1,
+            bottom: borrowedStyle ? 2 : -1,
             child: Transform.flip(
               // Borrow is the mirror of Lent (hand facing the other way).
               flipX: borrowedStyle,
               child: Icon(
                 Icons.back_hand_rounded,
-                size: 30,
+                size: borrowedStyle ? 24 : 30,
                 color: handColor,
               ),
             ),
@@ -654,6 +658,7 @@ class _UpcomingFeaturesCard extends StatelessWidget {
   static const _features = [
     'Improving SMS detection',
     'Increasing support for multiple payment apps',
+    'Adding Investments',
     'Auto-debit tracker',
     'Auto-pay alerts before 24 hours',
     'Active subscriptions',

@@ -19,13 +19,14 @@ import '../services/sms_service.dart';
 import '../services/locale_service.dart';
 import '../l10n/app_strings.dart';
 import '../services/transaction_repository.dart';
+import '../services/user_guide_service.dart';
 import '../widgets/app_bottom_nav.dart';
-import '../widgets/rupeeradar_logo.dart';
 import 'add_transaction_screen.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
 import 'statistics_screen.dart';
+import 'user_guide_screen.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -43,8 +44,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   int _currentIndex = 0;
   int _homeAnimationKey = 0;
+  int _statsAnimationKey = 0;
   bool _loading = true;
   bool _notificationAccessEnabled = false;
+  bool _userGuidePrompted = false;
   StreamSubscription<ShareParseResult>? _shareSub;
   StreamSubscription<Transaction>? _smsSub;
 
@@ -98,6 +101,17 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     _shareSub = _shareService.onShareReceived.listen(_onShareReceived);
     await _loadSms();
     if (mounted) setState(() => _loading = false);
+    _maybeShowUserGuide();
+  }
+
+  void _maybeShowUserGuide() {
+    if (_userGuidePrompted || !mounted) return;
+    if (UserGuideService.instance.hasSeen) return;
+    _userGuidePrompted = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || UserGuideService.instance.hasSeen) return;
+      UserGuideScreen.open(context, firstRun: true);
+    });
   }
 
   Future<void> _rescheduleReminders() async {
@@ -222,7 +236,11 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       ),
       const AddTransactionScreen(),
       HistoryScreen(loading: _loading, onRefresh: _refresh),
-      StatisticsScreen(loading: _loading, onRefresh: _refresh),
+      StatisticsScreen(
+        loading: _loading,
+        onRefresh: _refresh,
+        animationKey: _statsAnimationKey,
+      ),
       ProfileScreen(
         notificationAccessEnabled: _notificationAccessEnabled,
         onOpenNotificationSettings: _openNotificationSettings,
@@ -232,24 +250,16 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     return Scaffold(
       extendBody: true,
       appBar: AppBar(
-        title: Row(
-          children: [
-            const RupeeRadarLogo(size: 32, light: true, compact: true),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                _titleForIndex(_currentIndex, s),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+        title: Text(
+          _titleForIndex(_currentIndex, s),
+          overflow: TextOverflow.ellipsis,
         ),
         actions: [
           if (_currentIndex == 0) ...[
             IconButton(
               tooltip: 'How it works',
               icon: const Icon(Icons.info_outline),
-              onPressed: () => HomeScreen.showHowItWorksSheet(context),
+              onPressed: () => UserGuideScreen.open(context),
             ),
             IconButton(
               tooltip: 'Privacy & security',
@@ -257,6 +267,12 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
               onPressed: () => HomeScreen.showPrivacySecuritySheet(context),
             ),
           ],
+          if (_currentIndex == 4)
+            IconButton(
+              tooltip: 'User guide',
+              icon: const Icon(Icons.menu_book_outlined),
+              onPressed: () => UserGuideScreen.open(context),
+            ),
           if (_currentIndex == 0 || _currentIndex == 2)
             IconButton(
               icon: const Icon(Icons.refresh),
@@ -277,6 +293,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           setState(() {
             if (index == 0 && _currentIndex != 0) {
               _homeAnimationKey++;
+            }
+            if (index == 3 && _currentIndex != 3) {
+              _statsAnimationKey++;
             }
             _currentIndex = index;
           });

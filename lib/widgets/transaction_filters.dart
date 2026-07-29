@@ -88,27 +88,32 @@ class _SourceFilterDropdown extends StatelessWidget {
     required this.onSelected,
   });
 
+  static const _allKey = 'all';
+
   final PaymentSource? value;
   final ValueChanged<PaymentSource?> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<PaymentSource?>(
+    // PopupMenuButton skips onSelected when value is null, so use a sentinel.
+    return PopupMenuButton<String>(
       tooltip: 'Filter by source',
       offset: const Offset(0, 40),
       position: PopupMenuPosition.under,
       constraints: const BoxConstraints(maxHeight: 320, minWidth: 200),
-      onSelected: onSelected,
+      onSelected: (key) {
+        onSelected(key == _allKey ? null : PaymentSource.values.byName(key));
+      },
       itemBuilder: (context) => [
-        CheckedPopupMenuItem<PaymentSource?>(
-          value: null,
+        CheckedPopupMenuItem<String>(
+          value: _allKey,
           checked: value == null,
           child: const Text('All Sources'),
         ),
         const PopupMenuDivider(),
         for (final s in PaymentSource.values)
-          CheckedPopupMenuItem<PaymentSource?>(
-            value: s,
+          CheckedPopupMenuItem<String>(
+            value: s.name,
             checked: s == value,
             child: Row(
               children: [
@@ -130,27 +135,32 @@ class _CategoryFilterDropdown extends StatelessWidget {
     required this.onSelected,
   });
 
+  static const _allKey = 'all';
+
   final ExpenseCategory? value;
   final ValueChanged<ExpenseCategory?> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<ExpenseCategory?>(
+    // PopupMenuButton skips onSelected when value is null, so use a sentinel.
+    return PopupMenuButton<String>(
       tooltip: 'Filter by category',
       offset: const Offset(0, 40),
       position: PopupMenuPosition.under,
       constraints: const BoxConstraints(maxHeight: 320, minWidth: 200),
-      onSelected: onSelected,
+      onSelected: (key) {
+        onSelected(key == _allKey ? null : ExpenseCategory.values.byName(key));
+      },
       itemBuilder: (context) => [
-        CheckedPopupMenuItem<ExpenseCategory?>(
-          value: null,
+        CheckedPopupMenuItem<String>(
+          value: _allKey,
           checked: value == null,
           child: const Text('All Categories'),
         ),
         const PopupMenuDivider(),
         for (final c in ExpenseCategory.values)
-          CheckedPopupMenuItem<ExpenseCategory?>(
-            value: c,
+          CheckedPopupMenuItem<String>(
+            value: c.name,
             checked: c == value,
             child: Row(
               children: [

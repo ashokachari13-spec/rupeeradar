@@ -3,11 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../constants/chart_animations.dart';
 import '../l10n/app_strings.dart';
 import '../models/payment_source.dart';
 
 /// Clustered **row** (horizontal) bar chart for payment sources.
+/// Bars grow left → right when the chart is on screen.
 class SourceClusterChart extends StatefulWidget {
   const SourceClusterChart({
     super.key,
@@ -28,35 +28,52 @@ class SourceClusterChart extends StatefulWidget {
 
 class _SourceClusterChartState extends State<SourceClusterChart>
     with SingleTickerProviderStateMixin {
-  static const _labelWidth = 78.0;
+  static const _labelWidth = 72.0;
   static const _rowHeight = 44.0;
   static const _barThickness = 10.0;
   static const _barGap = 3.0;
   static const _bottomAxisHeight = 28.0;
+  static const _staggerFraction = 0.28;
 
   late final AnimationController _controller;
   late final Animation<double> _progress;
+  ScrollPosition? _scrollPosition;
+  bool _wasOnScreen = false;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: ChartAnimations.duration,
+      duration: const Duration(milliseconds: 2200),
     );
     _progress = CurvedAnimation(
       parent: _controller,
-      curve: ChartAnimations.curve,
+      curve: Curves.easeOutCubic,
     );
-    _controller.forward();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _watchAndPlay());
   }
 
   @override
   void didUpdateWidget(covariant SourceClusterChart oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!_sameSources(oldWidget.sources, widget.sources)) {
-      _controller.forward(from: 0);
+      _wasOnScreen = false;
+      _controller.value = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _watchAndPlay());
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _detachScroll();
+    final scrollable = Scrollable.maybeOf(context);
+    if (scrollable != null) {
+      _scrollPosition = scrollable.position;
+      _scrollPosition!.addListener(_onScroll);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _watchAndPlay());
   }
 
   bool _sameSources(List<SourceTotals> a, List<SourceTotals> b) {
@@ -72,8 +89,45 @@ class _SourceClusterChartState extends State<SourceClusterChart>
     return true;
   }
 
+  void _detachScroll() {
+    _scrollPosition?.removeListener(_onScroll);
+    _scrollPosition = null;
+  }
+
+  /// Screen-space check (works with IndexedStack + nested scroll).
+  bool _isOnScreen() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return false;
+    final topLeft = box.localToGlobal(Offset.zero);
+    final bottom = topLeft.dy + box.size.height;
+    final screenH = MediaQuery.sizeOf(context).height;
+    // Require a solid chunk of the chart in the visible window.
+    return bottom > 100 && topLeft.dy < screenH - 120;
+  }
+
+  void _onScroll() => _watchAndPlay();
+
+  void _watchAndPlay() {
+    if (!mounted) return;
+    final onScreen = _isOnScreen();
+    if (onScreen && !_wasOnScreen) {
+      _controller.forward(from: 0);
+    }
+    _wasOnScreen = onScreen;
+  }
+
+  double _rowProgress(double t, int index, int count) {
+    if (count <= 1) return t.clamp(0.0, 1.0);
+    final start = (index / math.max(count - 1, 1)) * _staggerFraction;
+    final end = start + (1 - _staggerFraction);
+    if (t <= start) return 0;
+    if (t >= end) return 1;
+    return Curves.easeOutCubic.transform(((t - start) / (end - start)).clamp(0.0, 1.0));
+  }
+
   @override
   void dispose() {
+    _detachScroll();
     _controller.dispose();
     super.dispose();
   }
@@ -143,10 +197,12 @@ class _SourceClusterChartState extends State<SourceClusterChart>
                   itemExtent: _rowHeight,
                   itemBuilder: (context, index) {
                     final item = sources[index];
+                    final rowT = _rowProgress(t, index, count);
                     return _ClusteredRow(
                       label: item.source.label,
-                      debit: item.debitTotal * t,
-                      credit: item.creditTotal * t,
+                      debit: item.debitTotal,
+                      credit: item.creditTotal,
+                      progress: rowT,
                       maxX: scale.maxX,
                       debitColor: widget.debitColor,
                       creditColor: widget.creditColor,
@@ -154,6 +210,7 @@ class _SourceClusterChartState extends State<SourceClusterChart>
                       labelWidth: _labelWidth,
                       barThickness: _barThickness,
                       barGap: _barGap,
+                      currency: currency,
                     );
                   },
                 ),
@@ -182,6 +239,7 @@ class _ClusteredRow extends StatelessWidget {
     required this.label,
     required this.debit,
     required this.credit,
+    required this.progress,
     required this.maxX,
     required this.debitColor,
     required this.creditColor,
@@ -189,11 +247,13 @@ class _ClusteredRow extends StatelessWidget {
     required this.labelWidth,
     required this.barThickness,
     required this.barGap,
+    required this.currency,
   });
 
   final String label;
   final double debit;
   final double credit;
+  final double progress;
   final double maxX;
   final Color debitColor;
   final Color creditColor;
@@ -201,12 +261,19 @@ class _ClusteredRow extends StatelessWidget {
   final double labelWidth;
   final double barThickness;
   final double barGap;
+  final NumberFormat currency;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final short =
         label.length > 12 ? '${label.substring(0, 11)}…' : label;
+    final amountStyle = TextStyle(
+      fontSize: 8,
+      fontWeight: FontWeight.w600,
+      height: 1,
+      color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+    );
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -229,15 +296,19 @@ class _ClusteredRow extends StatelessWidget {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final trackWidth = constraints.maxWidth;
-                final debitWidth =
-                    maxX > 0 ? (debit / maxX).clamp(0.0, 1.0) * trackWidth : 0.0;
-                final creditWidth =
-                    maxX > 0 ? (credit / maxX).clamp(0.0, 1.0) * trackWidth : 0.0;
+                const amountReserve = 40.0;
+                final trackWidth =
+                    math.max(0.0, constraints.maxWidth - amountReserve);
+                final debitTarget = maxX > 0
+                    ? (debit / maxX).clamp(0.0, 1.0) * trackWidth
+                    : 0.0;
+                final creditTarget = maxX > 0
+                    ? (credit / maxX).clamp(0.0, 1.0) * trackWidth
+                    : 0.0;
 
                 return Stack(
+                  clipBehavior: Clip.none,
                   children: [
-                    // Subtle track / grid baseline
                     Positioned.fill(
                       child: CustomPaint(
                         painter: _RowGridPainter(color: gridColor),
@@ -247,16 +318,59 @@ class _ClusteredRow extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _HorizontalBar(
-                          width: debitWidth,
+                        SizedBox(
                           height: barThickness,
-                          color: debitColor,
+                          child: Row(
+                            children: [
+                              _GrowingBar(
+                                targetWidth: debitTarget,
+                                progress: progress,
+                                height: barThickness,
+                                color: debitColor,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Opacity(
+                                  opacity: progress.clamp(0.0, 1.0),
+                                  child: Text(
+                                    debit > 0 ? currency.format(debit) : '—',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style:
+                                        amountStyle.copyWith(color: debitColor),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                         SizedBox(height: barGap),
-                        _HorizontalBar(
-                          width: creditWidth,
+                        SizedBox(
                           height: barThickness,
-                          color: creditColor,
+                          child: Row(
+                            children: [
+                              _GrowingBar(
+                                targetWidth: creditTarget,
+                                progress: progress,
+                                height: barThickness,
+                                color: creditColor,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Opacity(
+                                  opacity: progress.clamp(0.0, 1.0),
+                                  child: Text(
+                                    credit > 0 ? currency.format(credit) : '—',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: amountStyle.copyWith(
+                                      color: creditColor,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -271,25 +385,36 @@ class _ClusteredRow extends StatelessWidget {
   }
 }
 
-class _HorizontalBar extends StatelessWidget {
-  const _HorizontalBar({
-    required this.width,
+/// Explicit left→right grow: clipped fill anchored to the left edge.
+class _GrowingBar extends StatelessWidget {
+  const _GrowingBar({
+    required this.targetWidth,
+    required this.progress,
     required this.height,
     required this.color,
   });
 
-  final double width;
+  final double targetWidth;
+  final double progress;
   final double height;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: math.max(width, width > 0 ? 2.0 : 0.0),
+    final w = targetWidth * progress.clamp(0.0, 1.0);
+    return SizedBox(
+      width: math.max(targetWidth, 0),
       height: height,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(3),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: SizedBox(
+            width: w,
+            height: height,
+            child: ColoredBox(color: color),
+          ),
+        ),
       ),
     );
   }
@@ -305,7 +430,6 @@ class _RowGridPainter extends CustomPainter {
     final paint = Paint()
       ..color = color
       ..strokeWidth = 1;
-    // Vertical guides at 25/50/75/100%
     for (final t in const [0.25, 0.5, 0.75, 1.0]) {
       final x = size.width * t;
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
