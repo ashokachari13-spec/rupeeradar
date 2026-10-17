@@ -2,6 +2,7 @@ import '../models/expense_category.dart';
 import '../models/payment_source.dart';
 import '../models/transaction.dart';
 import 'ocr_line_extractor.dart';
+import 'receipt_amount_resolver.dart';
 import 'receipt_app_kind.dart';
 import 'receipt_text_utils.dart';
 import 'receipt_uid_extractor.dart';
@@ -22,9 +23,15 @@ class TemplateParseMatch {
     required this.paymentSource,
     required this.confidence,
     required this.category,
+    this.amountAlternatives = const [],
+    this.amountNote,
   });
 
   final double? amount;
+
+  /// Other plausible amounts when OCR could not settle the value (₹ vs 7).
+  final List<double> amountAlternatives;
+  final String? amountNote;
   final String? merchant;
   final TransactionType type;
   final String? transactionUid;
@@ -53,7 +60,8 @@ class ReceiptTemplateParser {
     final type = PaytmReceiptRules.strictType(lines);
     if (type == null) return null;
 
-    final amount = PaytmReceiptRules.strictAmount(lines, type);
+    final resolved = PaytmReceiptRules.strictAmount(lines, type, fullText);
+    final amount = resolved.amount;
     final merchant = PaytmReceiptRules.strictMerchant(lines, type);
     final uid = PaytmReceiptRules.strictUid(fullText, lines);
 
@@ -61,7 +69,7 @@ class ReceiptTemplateParser {
     var confidence = type == TransactionType.credit ? 0.90 : 0.88;
     if (cleanMerchant != null) confidence += 0.06;
     if (uid != null) confidence += 0.04;
-    if (amount == null) confidence = (confidence * 0.75).clamp(0, 0.84);
+    confidence = _applyAmountConfidence(confidence, resolved);
 
     return TemplateParseMatch(
       amount: amount,
@@ -71,6 +79,8 @@ class ReceiptTemplateParser {
       transactionAt: PaytmReceiptRules.strictTimestamp(fullText),
       paymentSource: PaymentSource.paytm,
       confidence: confidence.clamp(0, 1),
+      amountAlternatives: resolved.alternatives,
+      amountNote: resolved.note,
       category: TransactionParser.detectCategory(
         fullText,
         merchant: cleanMerchant,
@@ -83,7 +93,8 @@ class ReceiptTemplateParser {
     final type = PhonePeReceiptRules.strictType(lines);
     if (type == null) return null;
 
-    final amount = PhonePeReceiptRules.strictAmount(lines, type);
+    final resolved = PhonePeReceiptRules.strictAmount(lines, type);
+    final amount = resolved.amount;
 
     var merchant = PhonePeReceiptRules.strictMerchant(lines, type);
     if (type == TransactionType.credit) {
@@ -98,7 +109,7 @@ class ReceiptTemplateParser {
     var confidence = type == TransactionType.credit ? 0.92 : 0.90;
     if (cleanMerchant != null) confidence += 0.06;
     if (uid != null) confidence += 0.02;
-    if (amount == null) confidence = (confidence * 0.75).clamp(0, 0.84);
+    confidence = _applyAmountConfidence(confidence, resolved);
 
     return TemplateParseMatch(
       amount: amount,
@@ -108,6 +119,8 @@ class ReceiptTemplateParser {
       transactionAt: PhonePeReceiptRules.strictTimestamp(fullText),
       paymentSource: PaymentSource.phonePe,
       confidence: confidence.clamp(0, 1),
+      amountAlternatives: resolved.alternatives,
+      amountNote: resolved.note,
       category: TransactionParser.detectCategory(
         fullText,
         merchant: cleanMerchant,
@@ -120,7 +133,8 @@ class ReceiptTemplateParser {
     final type = GooglePayReceiptRules.strictType(lines);
     if (type == null) return null;
 
-    final amount = GooglePayReceiptRules.strictAmount(lines, type);
+    final resolved = GooglePayReceiptRules.strictAmount(lines, type);
+    final amount = resolved.amount;
 
     final merchant = GooglePayReceiptRules.strictMerchant(lines, type);
     final uid = GooglePayReceiptRules.strictUid(fullText, lines);
@@ -129,7 +143,7 @@ class ReceiptTemplateParser {
     var confidence = type == TransactionType.credit ? 0.90 : 0.92;
     if (cleanMerchant != null) confidence += 0.06;
     if (uid != null) confidence += 0.02;
-    if (amount == null) confidence = (confidence * 0.75).clamp(0, 0.84);
+    confidence = _applyAmountConfidence(confidence, resolved);
 
     return TemplateParseMatch(
       amount: amount,
@@ -139,6 +153,8 @@ class ReceiptTemplateParser {
       transactionAt: GooglePayReceiptRules.strictTimestamp(fullText),
       paymentSource: PaymentSource.googlePay,
       confidence: confidence.clamp(0, 1),
+      amountAlternatives: resolved.alternatives,
+      amountNote: resolved.note,
       category: TransactionParser.detectCategory(
         fullText,
         merchant: cleanMerchant,
@@ -151,7 +167,8 @@ class ReceiptTemplateParser {
     final type = BhimReceiptRules.strictType(lines, fullText);
     if (type == null) return null;
 
-    final amount = BhimReceiptRules.strictAmount(lines, type);
+    final resolved = BhimReceiptRules.strictAmount(lines, type);
+    final amount = resolved.amount;
     final merchant = BhimReceiptRules.strictMerchant(lines, type);
     final uid = BhimReceiptRules.strictUid(fullText, lines);
 
@@ -159,7 +176,7 @@ class ReceiptTemplateParser {
     var confidence = type == TransactionType.credit ? 0.90 : 0.88;
     if (cleanMerchant != null) confidence += 0.06;
     if (uid != null) confidence += 0.04;
-    if (amount == null) confidence = (confidence * 0.75).clamp(0, 0.84);
+    confidence = _applyAmountConfidence(confidence, resolved);
 
     return TemplateParseMatch(
       amount: amount,
@@ -169,12 +186,24 @@ class ReceiptTemplateParser {
       transactionAt: BhimReceiptRules.strictTimestamp(fullText),
       paymentSource: PaymentSource.bhimUpi,
       confidence: confidence.clamp(0, 1),
+      amountAlternatives: resolved.alternatives,
+      amountNote: resolved.note,
       category: TransactionParser.detectCategory(
         fullText,
         merchant: cleanMerchant,
         type: type,
       ),
     );
+  }
+
+  /// Template layout match is not the same as a trustworthy amount: cap
+  /// confidence whenever the amount is missing, ambiguous or unconfirmed so
+  /// the review sheet asks the user to check it.
+  static double _applyAmountConfidence(double confidence, AmountResolution resolved) {
+    if (resolved.amount == null) return (confidence * 0.75).clamp(0, 0.84);
+    if (resolved.isAmbiguous) return confidence.clamp(0, 0.7);
+    if (resolved.note != null) return confidence.clamp(0, 0.8);
+    return confidence;
   }
 
   static String? _extractPhonePeCreditSender(List<OcrLine> lines, String fullText) {

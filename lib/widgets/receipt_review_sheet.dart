@@ -53,16 +53,24 @@ class _ReceiptReviewSheetState extends State<ReceiptReviewSheet> {
     super.initState();
     final draft = _result.transaction;
     final amount = draft?.amount ?? 0;
-    _amountController = TextEditingController(
-      text: amount > 0
-          ? (amount.truncateToDouble() == amount ? amount.toStringAsFixed(0) : amount.toStringAsFixed(2))
-          : '',
-    );
+    _amountController = TextEditingController(text: amount > 0 ? _formatAmount(amount) : '');
     _merchantController = TextEditingController(text: draft?.merchant ?? '');
     _type = draft?.type ?? TransactionType.debit;
     _paymentSource = draft?.paymentSource ?? _paymentSourceForApp(_result.app);
     _category = draft?.category ?? ExpenseCategory.other;
     _date = _sanitizeReceiptTimestamp(draft?.timestamp ?? DateTime.now());
+  }
+
+  static String _formatAmount(double amount) =>
+      amount.truncateToDouble() == amount ? amount.toStringAsFixed(0) : amount.toStringAsFixed(2);
+
+  /// Detected amount first, then the other values OCR could not rule out.
+  List<double> get _amountChoices {
+    final detected = _result.transaction?.amount ?? 0;
+    return [
+      if (detected > 0) detected,
+      ..._result.amountAlternatives.where((a) => a > 0 && a != detected),
+    ];
   }
 
   /// OCR dates can land outside the active period filter; clamp obvious misreads.
@@ -254,6 +262,7 @@ class _ReceiptReviewSheetState extends State<ReceiptReviewSheet> {
               controller: _amountController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               autofocus: lowConfidence && !_result.hasAmount,
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 labelText: 'Amount (₹)',
                 border: const OutlineInputBorder(),
@@ -261,6 +270,25 @@ class _ReceiptReviewSheetState extends State<ReceiptReviewSheet> {
                 errorText: lowConfidence && !_result.hasAmount ? 'Amount required' : null,
               ),
             ),
+            if (_amountChoices.length > 1) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Which amount is on the receipt?',
+                style: TextStyle(color: Colors.orange.shade800, fontWeight: FontWeight.w500),
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                children: _amountChoices.map((choice) {
+                  final label = _formatAmount(choice);
+                  return ChoiceChip(
+                    label: Text('₹$label'),
+                    selected: _amountController.text.replaceAll(',', '').trim() == label,
+                    onSelected: (_) => setState(() => _amountController.text = label),
+                  );
+                }).toList(),
+              ),
+            ],
             const SizedBox(height: 12),
             DropdownButtonFormField<PaymentSource>(
               initialValue: _paymentSource,

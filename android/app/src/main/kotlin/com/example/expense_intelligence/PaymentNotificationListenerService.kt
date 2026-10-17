@@ -9,6 +9,13 @@ class PaymentNotificationListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
 
+        val packageName = sbn.packageName ?: ""
+        // Never ingest RupeeRadar's own notifications (e.g. capture acknowledgements).
+        if (packageName == applicationContext.packageName) {
+            Log.d(TAG, "REJECTED: own package $packageName")
+            return
+        }
+
         val extras = sbn.notification.extras
         val title = extras.getCharSequence("android.title")?.toString() ?: ""
         val text = extras.getCharSequence("android.text")?.toString() ?: ""
@@ -18,7 +25,6 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             ?.filter { it.isNotEmpty() }
             ?: emptyList()
         val messagingTexts = extractMessagingTexts(extras)
-        val packageName = sbn.packageName ?: ""
         val postTime = sbn.postTime
 
         val cleaned = NotificationTextCleaner.clean(

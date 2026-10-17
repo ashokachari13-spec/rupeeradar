@@ -94,6 +94,11 @@ class NotificationPayloadParser {
     required String packageName,
     required int postTime,
   }) {
+    // Defense in depth: ignore RupeeRadar's own posts.
+    if (packageName == 'com.example.expense_intelligence') {
+      return null;
+    }
+
     final capturedAt = DateTime.now();
     final transaction = TransactionParser.parse(
       text: text,

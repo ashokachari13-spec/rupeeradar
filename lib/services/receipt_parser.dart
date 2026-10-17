@@ -46,7 +46,9 @@ class ReceiptParser {
       final amountMissing = template.amount == null || template.amount! <= 0;
       final notes = amountMissing
           ? 'Matched ${app.name} receipt template — amount not detected, please enter'
-          : 'Matched ${app.name} receipt template';
+          : template.amountNote != null
+              ? 'Matched ${app.name} receipt template — ${template.amountNote}'
+              : 'Matched ${app.name} receipt template';
       ReceiptParseLogger.logTemplateMatch(
         app: app,
         amount: template.amount,
@@ -70,6 +72,7 @@ class ReceiptParser {
         confidence: template.confidence,
         category: template.category,
         parseNotes: notes,
+        amountAlternatives: template.amountAlternatives,
       );
     }
 
@@ -118,6 +121,7 @@ class ReceiptParser {
     required double confidence,
     ExpenseCategory? category,
     String? parseNotes,
+    List<double> amountAlternatives = const [],
   }) {
     final resolvedAmount = (amount != null && amount > 0) ? amount : 0.0;
     final txnAt = transactionAt ?? ReceiptUidExtractor.extractTransactionDateTime(normalized) ?? DateTime.now();
@@ -157,6 +161,7 @@ class ReceiptParser {
       confidence: confidence,
       app: app,
       parseNotes: parseNotes,
+      amountAlternatives: amountAlternatives,
     );
   }
 

@@ -1,5 +1,6 @@
 import '../models/transaction.dart';
 import 'ocr_line_extractor.dart';
+import 'receipt_amount_resolver.dart';
 import 'receipt_text_utils.dart';
 import 'receipt_uid_extractor.dart';
 
@@ -15,7 +16,20 @@ import 'receipt_uid_extractor.dart';
 /// UPI Ref No: 617206003995
 /// ```
 ///
-/// ## SPENT sample (debit)
+/// ## SENT sample (debit, person-to-person)
+/// ```
+/// Money Sent Successfully  ← type anchor
+/// ₹3,000
+/// Rupees Three Thousand Only
+/// To: Shiak Anees Ul Haq   ← merchant (payee)
+/// UPI ID: …@okicici
+/// From: Punugoti …         ← payer (you), NOT merchant
+/// State Bank Of India - 4938
+/// UPI Ref No: 212195885424
+/// 08:16 AM, 02 Aug 2026
+/// ```
+///
+/// ## SPENT sample (debit, merchant)
 /// ```
 /// Paid Successfully        ← type anchor
 /// To: Flipkart             ← merchant
@@ -28,15 +42,17 @@ class PaytmReceiptRules {
   PaytmReceiptRules._();
 
   static final _moneyReceived = RegExp(r'^money\s+received\b', caseSensitive: false);
-  static final _paidSuccessfully = RegExp(r'^paid\s+successfully\b', caseSensitive: false);
-  static final _skipAmountLine = RegExp(
-    r'rupees\s+.+\s+only|upi\s+ref|upi\s+id|upi_pay|powered|paytm\b|state\s+bank|'
-    r'hdfc\s+bank|yes\s+bank|axis\s+bank|@|^\+?\d{10,}$|money\s+received|'
-    r'paid\s+successfully|^to:\s|^from:\s',
+  /// Debit headers: "Paid Successfully", "Money Sent Successfully", "Sent Successfully".
+  static final _paidSuccessfully = RegExp(
+    r'^(?:paid|(?:money\s+)?sent|payment)\s+success(?:ful(?:ly)?)?\b',
     caseSensitive: false,
   );
-  static final _sevenPrefixMisreadShape = RegExp(r'^7\d,\d{3}$');
-  static final _sevenThousandsGrouping = RegExp(r'^7,\d{3}');
+  static final _skipAmountLine = RegExp(
+    r'rupees\s+.+\s+only|upi\s+ref|upi\s+id|upi_pay|powered|paytm\b|state\s+bank|'
+    r'hdfc\s+bank|yes\s+bank|axis\s+bank|^\+?\d{10,}$|money\s+received|'
+    r'success|^to:\s|^from:\s',
+    caseSensitive: false,
+  );
 
   /// P1–P3: Type from anchor lines only.
   static TransactionType? strictType(List<OcrLine> lines) {
@@ -59,17 +75,28 @@ class PaytmReceiptRules {
     return _debitPayee(lines);
   }
 
-  /// P8–P15: Amount from header zone with multi-hypothesis scoring.
-  static double? strictAmount(List<OcrLine> lines, TransactionType type) {
+  /// P8–P15: Amount from the header card, cross-checked against
+  /// "Rupees … Only" (OCR reads English words far more reliably than ₹).
+  static AmountResolution strictAmount(
+    List<OcrLine> lines,
+    TransactionType type,
+    String fullText,
+  ) {
+    final words = ReceiptAmountResolver.amountInWords(fullText);
     final anchor = type == TransactionType.credit ? _moneyReceived : _paidSuccessfully;
     final anchorIdx = _lineIndex(lines, anchor);
-    if (anchorIdx < 0) return null;
+    if (anchorIdx < 0) return AmountResolution(amount: words, confirmed: words != null);
 
     final headerEnd = _headerEndIndex(lines);
     final start = anchorIdx + 1;
-    if (start >= headerEnd) return null;
+    final zone = start < headerEnd
+        ? lines
+            .sublist(start, headerEnd)
+            .where((l) => !_skipAmountLine.hasMatch(l.text.trim()))
+            .toList()
+        : <OcrLine>[];
 
-    return _bestAmountFromLines(lines.sublist(start, headerEnd));
+    return ReceiptAmountResolver.resolve(zone, wordsAmount: words);
   }
 
   static DateTime? strictTimestamp(String fullText) =>
@@ -159,139 +186,11 @@ class PaytmReceiptRules {
 
   static bool _lineIsAmountCandidate(String line) {
     final trimmed = line.trim();
-    if (ReceiptTextUtils.amountFromLine(trimmed, allowLargeSolo: true) != null) {
+    if (ReceiptAmountResolver.readLine(
+      OcrLine(text: trimmed, height: 0, top: 0, lineIndex: 0),
+    ).isNotEmpty) {
       return true;
     }
-    if (ReceiptTextUtils.ocrMisreadAmountFromLine(trimmed) != null) return true;
-    final compact = trimmed.replaceAll(RegExp(r'[\s]'), '');
-    if (_sevenPrefixMisreadShape.hasMatch(compact)) return true;
-    if (_sevenThousandsGrouping.hasMatch(compact)) return true;
     return RegExp(r'^[\d,]+(?:\.\d{1,2})?$').hasMatch(trimmed);
   }
-
-  static double? _bestAmountFromLines(List<OcrLine> lines) {
-    if (lines.isEmpty) return null;
-
-    final maxHeight = lines.map((l) => l.height).reduce((a, b) => a > b ? a : b);
-    final amountScores = <double, double>{};
-    final amountLineHits = <double, int>{};
-
-    for (final line in lines) {
-      final trimmed = line.text.trim();
-      if (trimmed.isEmpty || _skipAmountLine.hasMatch(trimmed)) continue;
-      if (ReceiptTextUtils.isBareReferenceNumber(trimmed)) continue;
-      if (ReceiptTextUtils.looksLikeTimeLine(trimmed)) continue;
-
-      final hypotheses = _hypothesesFromLine(trimmed);
-      if (hypotheses.isEmpty) continue;
-
-      final heightScore = maxHeight > 0 ? (line.height / maxHeight) * 40 : 0.0;
-      for (final h in hypotheses) {
-        amountScores[h.amount] = (amountScores[h.amount] ?? 0) + h.score + heightScore;
-        amountLineHits[h.amount] = (amountLineHits[h.amount] ?? 0) + 1;
-      }
-    }
-
-    if (amountScores.isEmpty) return null;
-
-    for (final entry in amountLineHits.entries) {
-      if (entry.value >= 2) {
-        amountScores[entry.key] = (amountScores[entry.key] ?? 0) + 35 * (entry.value - 1);
-      }
-    }
-
-    double? best;
-    var bestScore = -1.0;
-    for (final entry in amountScores.entries) {
-      if (entry.value > bestScore) {
-        bestScore = entry.value;
-        best = entry.key;
-      }
-    }
-    return best;
-  }
-
-  static List<_AmountHypothesis> _hypothesesFromLine(String line) {
-    final trimmed = line.trim();
-    final compact = trimmed.replaceAll(RegExp(r'[\s]'), '');
-    final hasCurrency = ReceiptTextUtils.amountWithCurrency.hasMatch(trimmed) ||
-        ReceiptTextUtils.amountBeforeCurrency.hasMatch(trimmed);
-
-    final globalRaw = ReceiptTextUtils.amountFromLine(trimmed);
-    final zoneRaw = ReceiptTextUtils.amountFromLine(trimmed, allowLargeSolo: true);
-    final letterMisread = ReceiptTextUtils.ocrMisreadAmountFromLine(trimmed);
-    final stripSeven = _tryStripSevenMisread(trimmed, globalRaw);
-
-    final byAmount = <double, _AmountHypothesis>{};
-
-    void add(double? amount, double score) {
-      if (amount == null || amount <= 0) return;
-      final existing = byAmount[amount];
-      if (existing == null || score > existing.score) {
-        byAmount[amount] = _AmountHypothesis(amount, score);
-      }
-    }
-
-    if (zoneRaw != null) {
-      var score = 10.0;
-      if (hasCurrency) score += 30;
-      if (zoneRaw < 25000) {
-        score += 15;
-      } else if (!_looksLikeSevenPrefixMisread(compact)) {
-        score += 10;
-      }
-      if (globalRaw == null && zoneRaw >= 25000 && !_looksLikeSevenPrefixMisread(compact)) {
-        score -= 10;
-      }
-      add(zoneRaw, score);
-    }
-
-    if (letterMisread != null && letterMisread != zoneRaw) {
-      add(letterMisread, 22);
-    }
-
-    if (stripSeven != null) {
-      var score = 8.0;
-      if (globalRaw == null) score += 28;
-      if (_looksLikeSevenPrefixMisread(compact)) score += 22;
-      if (zoneRaw != null && stripSeven < zoneRaw / 5) score -= 8;
-      add(stripSeven, score);
-    }
-
-    final solo = RegExp(r'^([\d,]+(?:\.\d{1,2})?)$').firstMatch(trimmed);
-    if (solo != null && zoneRaw == null && letterMisread == null) {
-      add(ReceiptTextUtils.parseAmount(solo.group(1)), 5);
-    }
-
-    return byAmount.values.toList();
-  }
-
-  static bool _looksLikeSevenPrefixMisread(String compact) =>
-      _sevenPrefixMisreadShape.hasMatch(compact) ||
-      RegExp(r'^7\d{4,}$').hasMatch(compact.replaceAll(',', ''));
-
-  static double? _tryStripSevenMisread(String trimmed, double? globalRaw) {
-    final compact = trimmed.replaceAll(RegExp(r'[\s]'), '');
-    if (_sevenThousandsGrouping.hasMatch(compact)) return null;
-
-    final digits = compact.replaceAll(',', '');
-    if (digits.length < 2 || !digits.startsWith('7')) return null;
-    if (globalRaw != null && globalRaw < 25000) return null;
-
-    final stripped = ReceiptTextUtils.parseAmount(digits.substring(1));
-    if (stripped == null || stripped <= 0) return null;
-
-    if (_looksLikeSevenPrefixMisread(compact) || globalRaw == null) {
-      return stripped;
-    }
-
-    return null;
-  }
-}
-
-class _AmountHypothesis {
-  const _AmountHypothesis(this.amount, this.score);
-
-  final double amount;
-  final double score;
 }

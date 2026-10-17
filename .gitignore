@@ -93,3 +93,9 @@ app.*.map.json
 .atom/
 .svn/
 migrate_working_dir/
+
+# --- Real payment receipt screenshots (personal financial data — never commit) ---
+test/fixtures/receipts/*.png
+test/fixtures/receipts/*.jpg
+test/fixtures/receipts/*.jpeg
+test/fixtures/receipts/*.webp

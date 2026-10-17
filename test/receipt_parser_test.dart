@@ -342,6 +342,33 @@ void main() {
       expect(result.transaction!.transactionUid, '782709036351');
     });
 
+    test('PhonePe spent — bare 740 without ₹ marker stays ₹740 (GONGURA HOTEL)', () {
+      final doc = _doc(
+        'Transaction Successful\n08:08 pm on 16 Oct 2026\nPaid to\nGONGURA HOTEL\n'
+        'Q871654752@ybl\n740\nPayment Details\nPhonePe Transaction ID\n'
+        'T2610162008012224391586\nDebited from\nXXXXXX4938\n740\nUTR: 363851492521',
+        [
+          const OcrLine(text: 'Transaction Successful', height: 32, top: 30, lineIndex: 0),
+          const OcrLine(text: '08:08 pm on 16 Oct 2026', height: 31, top: 100, lineIndex: 1),
+          const OcrLine(text: 'Paid to', height: 31, top: 186, lineIndex: 2),
+          const OcrLine(text: 'GONGURA HOTEL', height: 40, top: 271, lineIndex: 3),
+          const OcrLine(text: 'Q871654752@ybl', height: 28, top: 334, lineIndex: 4),
+          const OcrLine(text: '740', height: 40, top: 275, lineIndex: 5),
+          const OcrLine(text: 'Payment Details', height: 36, top: 574, lineIndex: 6),
+          const OcrLine(text: 'PhonePe Transaction ID', height: 25, top: 662, lineIndex: 7),
+          const OcrLine(text: 'T2610162008012224391586', height: 28, top: 718, lineIndex: 8),
+          const OcrLine(text: 'Debited from', height: 25, top: 799, lineIndex: 9),
+          const OcrLine(text: 'XXXXXX4938', height: 30, top: 869, lineIndex: 10),
+          const OcrLine(text: '740', height: 40, top: 870, lineIndex: 11),
+          const OcrLine(text: 'UTR: 363851492521', height: 29, top: 949, lineIndex: 12),
+        ],
+      );
+
+      final result = ReceiptParser.parseDocument(doc);
+      expect(result, isNotNull);
+      expect(result!.transaction!.amount, 740);
+    });
+
     test('PhonePe credit — 73,000 OCR misread (₹→7) resolves to ₹3,000', () {
       final doc = _doc(
         'Transaction Successful\n12:09 pm on 21 Jun 2026\nReceived from\n'
@@ -419,7 +446,7 @@ void main() {
       expect(result.transaction!.merchant, 'Doddepalli Narayana Mama');
     });
 
-    test('PhonePe strict rules — RECEIVED sample missing amount line (Murali1 glue)', () {
+    test('PhonePe RECEIVED with amount line missing — Murali1 is a name, not ₹1', () {
       final doc = _doc(
         'Transaction Successful\n10:04 pm on 21 Jun 2026\nReceived from\n'
         'Murali Thammudu\n+917842403035\nBanking Name : Mr Poondla Murali1\n'
@@ -444,7 +471,10 @@ void main() {
       final result = ReceiptParser.parseDocument(doc);
       expect(result, isNotNull);
       expect(result!.transaction!.type, TransactionType.credit);
-      expect(result.transaction!.amount, 1);
+      // The banking name really is "Mr Poondla Murali1" (seen on a ₹1,000
+      // receipt) — never guess the amount from digits inside a name.
+      expect(result.hasAmount, isFalse);
+      expect(result.needsAttention, isTrue);
       expect(result.transaction!.merchant, 'Murali Thammudu');
     });
 
@@ -734,7 +764,7 @@ void main() {
       expect(result.transaction!.transactionUid, '449065841726');
     });
 
-    test('BHIM debit receipt — Google Play bare 7159.00 (user OCR)', () {
+    test('BHIM debit receipt — Google Play bare 7159.00 is ₹159 (₹ read as 7)', () {
       final doc = _doc(
         'BHIM\nBanking Name\nGoogle Play\nTransaction ID\nPaid to Google\n'
         '7159.00\n120010941796\nDate & Time\n28th Jun 26, 02:12',
@@ -754,7 +784,8 @@ void main() {
       final result = ReceiptParser.parseDocument(doc);
       expect(result, isNotNull);
       expect(result!.app, ReceiptAppKind.bhim);
-      expect(result.transaction!.amount, 7159);
+      // ₹7,159 would be displayed with a comma; ungrouped 7159.00 is ₹159.00.
+      expect(result.transaction!.amount, 159);
       expect(result.transaction!.merchant, 'Google Play');
       expect(result.transaction!.type, TransactionType.debit);
       expect(result.transaction!.transactionUid, '120010941796');

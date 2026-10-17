@@ -1,5 +1,6 @@
 import '../models/transaction.dart';
 import 'ocr_line_extractor.dart';
+import 'receipt_amount_resolver.dart';
 import 'receipt_text_utils.dart';
 import 'receipt_uid_extractor.dart';
 
@@ -106,15 +107,15 @@ class BhimReceiptRules {
   }
 
   /// B12–B20: Amount from type-specific zone with multi-hypothesis scoring.
-  static double? strictAmount(List<OcrLine> lines, TransactionType type) {
+  static AmountResolution strictAmount(List<OcrLine> lines, TransactionType type) {
     if (type == TransactionType.credit) {
       final anchorIdx = _lineIndex(lines, _creditedAccount);
       if (anchorIdx >= 0) {
         final start = anchorIdx + 1;
         final end = _creditAmountEndIndex(lines, start);
         if (start < end) {
-          final fromCredited = _bestAmountFromLines(lines.sublist(start, end));
-          if (fromCredited != null) return fromCredited;
+          final fromCredited = _resolve(lines.sublist(start, end));
+          if (fromCredited.amount != null) return fromCredited;
         }
       }
 
@@ -124,18 +125,18 @@ class BhimReceiptRules {
         final start = receivedIdx + 1;
         final end = _creditAmountEndIndex(lines, start);
         if (start < end) {
-          return _bestAmountFromLines(lines.sublist(start, end));
+          return _resolve(lines.sublist(start, end));
         }
       }
-      return null;
+      return AmountResolution.none;
     }
 
     final anchorIdx = _lineIndex(lines, _paidTo);
-    if (anchorIdx < 0) return null;
+    if (anchorIdx < 0) return AmountResolution.none;
     final start = anchorIdx + 1;
     final end = _debitAmountEndIndex(lines, start);
-    if (start >= end) return null;
-    return _bestAmountFromLines(lines.sublist(start, end));
+    if (start >= end) return AmountResolution.none;
+    return _resolve(lines.sublist(start, end));
   }
 
   static DateTime? strictTimestamp(String fullText) =>
@@ -245,6 +246,23 @@ class BhimReceiptRules {
       if (pattern.hasMatch(lines[i].text.trim())) return i;
     }
     return -1;
+  }
+
+  static AmountResolution _resolve(List<OcrLine> lines) {
+    final zone = lines.where((l) {
+      final t = l.text.trim();
+      if (t.isEmpty || _skipAmountLine.hasMatch(t)) return false;
+      if (_isGlyphNoiseLine(t)) return false;
+      return true;
+    }).toList();
+    final resolved = ReceiptAmountResolver.resolve(zone);
+    if (resolved.amount != null) return resolved;
+    // Legacy scorer handles BHIM-only OCR quirks (tick/zero noise) not yet
+    // covered by the shared resolver.
+    final legacy = _bestAmountFromLines(lines);
+    return legacy == null || legacy <= 0
+        ? AmountResolution.none
+        : AmountResolution(amount: legacy, note: 'Amount read without ₹ symbol — please confirm');
   }
 
   static double? _bestAmountFromLines(List<OcrLine> lines) {

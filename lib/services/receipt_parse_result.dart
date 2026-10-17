@@ -9,6 +9,7 @@ class ReceiptParseResult {
     required this.confidence,
     this.app = ReceiptAppKind.unknown,
     this.parseNotes,
+    this.amountAlternatives = const [],
   });
 
   final Transaction? transaction;
@@ -18,8 +19,13 @@ class ReceiptParseResult {
   final ReceiptAppKind app;
   final String? parseNotes;
 
+  /// Other amounts the receipt could plausibly show (e.g. ₹740 vs ₹40 when
+  /// OCR could not tell a ₹ glyph from a 7). Non-empty → user must confirm.
+  final List<double> amountAlternatives;
+
   bool get hasAmount =>
       transaction != null && transaction!.amount > 0;
 
-  bool get needsAttention => confidence < 0.85 || !hasAmount;
+  bool get needsAttention =>
+      confidence < 0.85 || !hasAmount || amountAlternatives.isNotEmpty;
 }

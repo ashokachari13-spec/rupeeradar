@@ -10,9 +10,10 @@ class ReceiptUidExtractor {
     RegExp(r'\b([0-9]{12,20})\b'),
   ];
 
-  /// PhonePe: "02:57 pm on 21 Jun 2026"
+  /// Time before date — PhonePe: "02:57 pm on 21 Jun 2026",
+  /// Paytm: "04:56 AM, 03 Aug 2026".
   static final _timeOnDatePattern = RegExp(
-    r'(\d{1,2}):(\d{2})\s*(am|pm)\s+on\s+(\d{1,2})\s+'
+    r'(\d{1,2}):(\d{2})\s*(am|pm)\s*(?:on\s+|,\s*)(\d{1,2})\s+'
     r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{4})',
     caseSensitive: false,
   );

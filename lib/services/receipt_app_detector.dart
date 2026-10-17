@@ -15,6 +15,9 @@ class ReceiptAppDetector {
     if (RegExp(r'paid\s+successfully', caseSensitive: false).hasMatch(lower)) {
       paytmScore += 3;
     }
+    if (RegExp(r'money\s+(?:sent|received)\b', caseSensitive: false).hasMatch(lower)) {
+      paytmScore += 3;
+    }
     if (RegExp(r'upi\s+ref\s+no|upi_ref', caseSensitive: false).hasMatch(lower)) {
       paytmScore += 4;
     }
@@ -82,7 +85,8 @@ class ReceiptAppDetector {
             ).hasMatch(lower));
 
     final isPaytmReceipt = lower.contains('paytm') ||
-        RegExp(r'paid\s+successfully|upi\s+ref\s+no', caseSensitive: false).hasMatch(lower);
+        RegExp(r'paid\s+successfully|money\s+sent|upi\s+ref\s+no', caseSensitive: false)
+            .hasMatch(lower);
 
     final isGPayReceipt = lower.contains('google pay') ||
         compact.contains('gpay') ||

@@ -155,6 +155,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     final result = await _repository.addFromIncomingSms(transaction);
     if (result.isAdded && result.transaction != null) {
       await CategoryThresholdService.instance.checkThresholds();
+      unawaited(
+        ReminderNotificationService.instance.showCaptureAck(result.transaction!),
+      );
       if (mounted) setState(() {});
     }
   }
@@ -170,6 +173,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     final addResult = await _repository.add(transaction);
     if (addResult.isAdded && addResult.transaction != null) {
       await CategoryThresholdService.instance.checkThresholds();
+      unawaited(
+        ReminderNotificationService.instance
+            .showCaptureAck(addResult.transaction!),
+      );
     }
   }
 

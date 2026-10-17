@@ -3,10 +3,14 @@ import 'ocr_line_extractor.dart';
 /// Shared OCR text cleanup and field helpers for receipt parsing.
 class ReceiptTextUtils {
   /// ₹ misread as a single letter glued to digits: F90, T4, z250.
-  static final _letterThenAmount = RegExp(r'^[A-Za-z]([\d,]+(?:\.\d{1,2})?)$');
+  static final _letterThenAmount = RegExp(r'^[A-WYZa-wyz]([\d,]+(?:\.\d{1,2})?)$');
 
   /// ₹ misread as a symbol glued to digits: ?206, #500.
-  static final _symbolThenAmount = RegExp(r'^[?\#\*£€&|.\-]([\d,]+(?:\.\d{1,2})?)$');
+  static final _symbolThenAmount = RegExp(r'^[?\#\*£€&|]([\d,]+(?:\.\d{1,2})?)$');
+
+  static final _displayGrouping = RegExp(
+    r'^(?:0|[1-9]\d{0,2}|[1-9]\d?(?:,\d{2})*,\d{3})(?:\.\d{1,2})?$',
+  );
 
   static final _standaloneRsLine = RegExp(r'^[Rr][s5]\.?\s*$');
 
@@ -56,34 +60,13 @@ class ReceiptTextUtils {
     }
     if (_standaloneRsLine.hasMatch(t)) return t;
 
-    // 7,300 / 7,30,000 — 7 is thousands digit, not misread ₹.
-    if (RegExp(r'^7,\d{3}').hasMatch(t)) return t;
-
     // Letter/symbol misread for ₹ glued to amount: F90 → ₹90, T4 → ₹4.
     final digits = _digitsAfterMisreadRupeePrefix(t);
     if (digits != null) return '₹ $digits';
 
-    // GPay/PhonePe: 7 misread for ₹ only on short lines (72 → ₹2), not 7300/73000.
-    final compact = t.replaceAll(',', '');
-    if (compact.length <= 3 && compact.startsWith('7')) {
-      final sevenShort = RegExp(r'^7(\d{1,2}(?:\.\d{1,2})?)$');
-      final shortMatch = sevenShort.firstMatch(compact);
-      if (shortMatch != null) {
-        final value = double.tryParse(shortMatch.group(1)!);
-        if (value != null && value <= 999) {
-          return '₹ ${shortMatch.group(1)}';
-        }
-      }
-    }
-    final sevenPrefix = RegExp(r'^7[\s.](\d{1,3}(?:\.\d{1,2})?)$');
-    final sevenMatch = sevenPrefix.firstMatch(t);
-    if (sevenMatch != null) {
-      final value = double.tryParse(sevenMatch.group(1)!.replaceAll(',', ''));
-      if (value != null && value <= 9999) {
-        return '₹ ${sevenMatch.group(1)}';
-      }
-    }
-
+    // A leading 7 is NOT rewritten here: "740" may be ₹740 (₹ dropped) or ₹40
+    // (₹ read as 7). ReceiptAmountResolver decides with layout context and
+    // flags the receipt for review when it cannot.
     return t;
   }
 
@@ -100,16 +83,14 @@ class ReceiptTextUtils {
     final letterMatch = _letterThenAmount.firstMatch(t);
     if (letterMatch != null) {
       final digits = letterMatch.group(1)!;
-      final compact = digits.replaceAll(',', '');
-      if (compact.length > 6) return null;
-      return digits;
+      // Apps always group thousands (₹1,000), so "T4938" is an ID, not ₹4938.
+      return _displayGrouping.hasMatch(digits) ? digits : null;
     }
 
     final symbolMatch = _symbolThenAmount.firstMatch(t);
     if (symbolMatch != null) {
       final digits = symbolMatch.group(1)!;
-      if (digits.replaceAll(',', '').length > 6) return null;
-      return digits;
+      return _displayGrouping.hasMatch(digits) ? digits : null;
     }
 
     return null;
@@ -192,7 +173,10 @@ class ReceiptTextUtils {
     final cleaned = raw.replaceAll(',', '').replaceAll(RegExp(r'[OIl]'), '0');
     final value = double.tryParse(cleaned);
     if (value == null || value < 0.01 || value > 10000000) return null;
-    if (value == 2024 || value == 2025 || value == 2026) return null;
+    // A bare "2026" is a year; "2,026" (grouped, as apps display it) is ₹2,026.
+    if (!raw.contains(',') && value == value.truncateToDouble() && value >= 1990 && value <= 2099) {
+      return null;
+    }
     return value;
   }
 
